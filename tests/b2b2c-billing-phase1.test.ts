@@ -2,6 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   PRICING_PLANS,
+  OFFLINE_CONSULTATION_PRICING,
+  isAnnualPlanCode,
   isSubscriptionAccessGranted,
   generateOrderReference,
   getPlanConfig,
@@ -11,21 +13,31 @@ import {
 } from "../src/lib/billing.ts";
 
 test("Фаза 1 — B2B2C Білінг та Підписки MedAcademy", async (t) => {
-  await t.test("1. Тарифи та ціноутворення (200 грн/міс та 2000 грн/рік)", () => {
+  await t.test("1. Тарифи та ціноутворення (250 грн/міс, 2500 грн/рік та клубний офлайн 500/750 грн)", () => {
     // Щомісячний тариф
-    assert.equal(PRICING_PLANS.MONTHLY.amountUah, 200);
-    assert.equal(PRICING_PLANS.MONTHLY.code, "monthly_200_uah");
+    assert.equal(PRICING_PLANS.MONTHLY.amountUah, 250);
+    assert.equal(PRICING_PLANS.MONTHLY.code, "monthly_250_uah");
     assert.equal(PRICING_PLANS.MONTHLY.interval, "month");
 
     // Річний тариф (10 місяців + 2 у подарунок)
-    assert.equal(PRICING_PLANS.ANNUAL.amountUah, 2000);
-    assert.equal(PRICING_PLANS.ANNUAL.code, "annual_2000_uah");
+    assert.equal(PRICING_PLANS.ANNUAL.amountUah, 2500);
+    assert.equal(PRICING_PLANS.ANNUAL.code, "annual_2500_uah");
     assert.equal(PRICING_PLANS.ANNUAL.interval, "year");
     assert.equal(PRICING_PLANS.ANNUAL.discountMonths, 2);
 
-    // Перевірка конфігуратора планів
-    assert.equal(getPlanConfig("monthly_200_uah").amountUah, 200);
-    assert.equal(getPlanConfig("annual_2000_uah").amountUah, 2000);
+    // Клубна ціна на очний прийом
+    assert.equal(OFFLINE_CONSULTATION_PRICING.standardUah, 750);
+    assert.equal(OFFLINE_CONSULTATION_PRICING.subscriberUah, 500);
+    assert.equal(OFFLINE_CONSULTATION_PRICING.discountUah, 250);
+
+    // Перевірка конфігуратора планів та зворотної сумісності legacy-кодів
+    assert.equal(getPlanConfig("monthly_250_uah").amountUah, 250);
+    assert.equal(getPlanConfig("annual_2500_uah").amountUah, 2500);
+    assert.equal(getPlanConfig("monthly_200_uah").amountUah, 250);
+    assert.equal(getPlanConfig("annual_2000_uah").amountUah, 2500);
+    assert.equal(isAnnualPlanCode("annual_2500_uah"), true);
+    assert.equal(isAnnualPlanCode("annual_2000_uah"), true);
+    assert.equal(isAnnualPlanCode("monthly_250_uah"), false);
   });
 
   await t.test("2. Логіка доступу (isSubscriptionAccessGranted) для різних статусів", () => {
@@ -101,8 +113,8 @@ test("Фаза 1 — B2B2C Білінг та Підписки MedAcademy", async
 
   await t.test("3. Генерація унікального номера замовлення (orderReference)", () => {
     const playerId = "c9a0b123-4567-89ab-cdef-0123456789ab";
-    const refMonthly = generateOrderReference(playerId, "monthly_200_uah");
-    const refAnnual = generateOrderReference(playerId, "annual_2000_uah");
+    const refMonthly = generateOrderReference(playerId, "monthly_250_uah");
+    const refAnnual = generateOrderReference(playerId, "annual_2500_uah");
 
     assert.match(refMonthly, /^MED-MTH-[0-9a-f]{8}-[A-Z0-9]+$/);
     assert.match(refAnnual, /^MED-ANN-[0-9a-f]{8}-[A-Z0-9]+$/);
@@ -124,7 +136,7 @@ test("Фаза 1 — B2B2C Білінг та Підписки MedAcademy", async
 
   await t.test("5. Криптографічний підпис WayForPay HMAC-MD5", () => {
     const secret = "flk3409refn54t54t*FNJret";
-    const fields = ["test_merchant", "medacademy.app", "ORDER-123", "1761912000", "200", "UAH", "Підписка MedAcademy", "1", "200"];
+    const fields = ["test_merchant", "medacademy.app", "ORDER-123", "1761912000", "250", "UAH", "Підписка MedAcademy", "1", "250"];
     const sig = generateWayForPaySignature(fields, secret);
     assert.equal(typeof sig, "string");
     assert.equal(sig.length, 32); // MD5 hex

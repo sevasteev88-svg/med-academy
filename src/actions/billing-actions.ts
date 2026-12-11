@@ -13,6 +13,7 @@ import {
 import { getPlayerSession } from "@/lib/player-auth";
 import {
   PRICING_PLANS,
+  isAnnualPlanCode,
   generateOrderReference,
   getPlanConfig,
   isSubscriptionAccessGranted,
@@ -284,8 +285,8 @@ export async function grantCompedSubscriptionAction(params: {
       club_id: clubId,
       player_id: params.playerId,
       status: "comped",
-      plan_code: "monthly_200_uah",
-      amount_uah: 200.0,
+      plan_code: PRICING_PLANS.MONTHLY.code,
+      amount_uah: PRICING_PLANS.MONTHLY.amountUah,
       billing_interval: "month",
       current_period_start: new Date().toISOString(),
       current_period_end: periodEnd,
@@ -375,7 +376,7 @@ export async function recordManualParentPaymentAction(params: {
   const supabase = createAdminClient();
   const plan = getPlanConfig(params.planCode);
   const now = new Date();
-  const isAnnualPlan = params.planCode === "annual_2000_uah" || params.planCode === "annual_1500_uah";
+  const isAnnualPlan = isAnnualPlanCode(params.planCode);
   const periodEnd = calculateNextPeriodEnd(
     isAnnualPlan ? "year" : "month",
     now
@@ -563,7 +564,13 @@ export async function getTeamSubscriptionsAction(params?: {
     if (isActive) {
       if (status === "active") {
         activePaidCount++;
-        totalMonthlyRevenueUah += sub?.billing_interval === "year" ? Math.round(2000 / 12) : 200;
+        const subAmount =
+          Number(sub?.amount_uah) ||
+          (sub?.billing_interval === "year"
+            ? PRICING_PLANS.ANNUAL.amountUah
+            : PRICING_PLANS.MONTHLY.amountUah);
+        totalMonthlyRevenueUah +=
+          sub?.billing_interval === "year" ? Math.round(subAmount / 12) : subAmount;
       } else if (status === "comped") {
         compedCount++;
       } else if (status === "trialing") {

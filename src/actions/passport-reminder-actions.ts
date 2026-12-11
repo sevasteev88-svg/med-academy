@@ -142,7 +142,7 @@ export async function sendParentPassportReminderAction(params: {
       daysLeft,
       expiryDateStr,
       paymentUrl,
-      planAmountUah: sub ? Number(sub.amount_uah) : 200,
+      planAmountUah: sub ? Number(sub.amount_uah) : 250,
     });
 
     const isExplicitSimulate = params.simulate === true;
@@ -436,7 +436,7 @@ export async function sendBulkParentPassportRemindersAction(params?: {
             daysLeft,
             expiryDateStr,
             paymentUrl,
-            planAmountUah: sub ? Number(sub.amount_uah) : 200,
+            planAmountUah: sub ? Number(sub.amount_uah) : 250,
           });
 
           const isStubMode =

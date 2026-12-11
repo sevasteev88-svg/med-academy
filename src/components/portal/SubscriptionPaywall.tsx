@@ -2,6 +2,11 @@
 
 import React, { useState, useTransition } from "react";
 import { createCheckoutSessionAction } from "@/actions/billing-actions";
+import {
+  isAnnualPlanCode,
+  OFFLINE_CONSULTATION_PRICING,
+  PRICING_PLANS,
+} from "@/lib/billing";
 import type { BillingPlanCode } from "@/types/billing";
 
 interface SubscriptionPaywallProps {
@@ -26,14 +31,17 @@ export default function SubscriptionPaywall({
   subscription,
   onPaymentSuccess,
 }: SubscriptionPaywallProps) {
-  const [selectedPlan, setSelectedPlan] = useState<BillingPlanCode>("monthly_200_uah");
+  const [selectedPlan, setSelectedPlan] = useState<BillingPlanCode>("monthly_250_uah");
   const [isProcessing, startTransition] = useTransition();
   const [payerPhone, setPayerPhone] = useState("");
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [openedJar, setOpenedJar] = useState(false);
 
-  const isAnnual = selectedPlan === "annual_2000_uah" || selectedPlan === "annual_1500_uah";
-  const currentAmount = isAnnual ? 2000 : 200;
+  const isAnnual = isAnnualPlanCode(selectedPlan);
+  const currentAmount = isAnnual
+    ? PRICING_PLANS.ANNUAL.amountUah
+    : PRICING_PLANS.MONTHLY.amountUah;
+  const formattedAmount = isAnnual ? "2 500" : "250";
 
   const handlePay = () => {
     setErrorMessage(null);
@@ -81,9 +89,8 @@ export default function SubscriptionPaywall({
           Паспорт здоров&apos;я: {playerName}
         </h2>
         <p className="text-xs sm:text-sm text-slate-400 leading-relaxed">
-          {subscription?.status === "trialing"
-            ? "7-денний тестовий період завершено. Щоб продовжити доступ до щоденного моніторингу готовності, анкет самопочуття та рекомендацій медичного штабу, оформіть підписку."
-            : "Щоб відновити доступ до щоденного моніторингу готовності, анкет самопочуття та рекомендацій медичного штабу, поновіть підписку."}
+          Персональний медичний супровід юного футболіста: контроль росту, профілактика травм та
+          зв&apos;язок зі спортивним лікарем.
         </p>
       </div>
 
@@ -92,7 +99,7 @@ export default function SubscriptionPaywall({
         {/* Щомісячний */}
         <button
           type="button"
-          onClick={() => setSelectedPlan("monthly_200_uah")}
+          onClick={() => setSelectedPlan("monthly_250_uah")}
           className={`relative text-left p-4 rounded-2xl border transition-all ${
             !isAnnual
               ? "bg-sky-500/15 border-sky-500 shadow-[0_0_15px_rgba(14,165,233,0.2)]"
@@ -101,15 +108,15 @@ export default function SubscriptionPaywall({
         >
           <div className="text-xs font-semibold text-slate-400 mb-1">Щомісячний план</div>
           <div className="text-xl font-black text-white">
-            200 <span className="text-xs font-bold text-slate-400">грн / міс</span>
+            250 <span className="text-xs font-bold text-slate-400">грн / міс</span>
           </div>
-          <div className="text-[11px] text-slate-400 mt-1.5">Помісячне списання</div>
+          <div className="text-[11px] text-slate-400 mt-1.5">Помісячна оплата</div>
         </button>
 
         {/* Річний */}
         <button
           type="button"
-          onClick={() => setSelectedPlan("annual_2000_uah")}
+          onClick={() => setSelectedPlan("annual_2500_uah")}
           className={`relative text-left p-4 rounded-2xl border transition-all ${
             isAnnual
               ? "bg-emerald-500/15 border-emerald-500 shadow-[0_0_15px_rgba(16,185,129,0.2)]"
@@ -121,10 +128,34 @@ export default function SubscriptionPaywall({
           </span>
           <div className="text-xs font-semibold text-slate-400 mb-1">Річний абонемент</div>
           <div className="text-xl font-black text-emerald-400">
-            2 000 <span className="text-xs font-bold text-slate-400">грн / рік</span>
+            2 500 <span className="text-xs font-bold text-slate-400">грн / рік</span>
           </div>
-          <div className="text-[11px] text-emerald-300/80 mt-1.5">10 місяців замість 12</div>
+          <div className="text-[11px] text-emerald-300/80 mt-1.5">
+            10 місяців замість 12 · ~208 грн/міс
+          </div>
         </button>
+      </div>
+
+      {/* Привілей підписника — клубна ціна на очний прийом */}
+      <div className="rounded-2xl bg-gradient-to-br from-emerald-950/70 via-slate-900 to-sky-950/50 border border-emerald-500/35 p-4 space-y-1.5">
+        <div className="text-xs font-black uppercase tracking-wider text-emerald-300 flex items-center gap-1.5">
+          <span>🎟️</span>
+          <span>Привілей підписника — Клубна ціна на очний прийом</span>
+        </div>
+        <div className="flex flex-wrap items-baseline gap-2 text-sm">
+          <span className="text-slate-400 line-through font-semibold">
+            {OFFLINE_CONSULTATION_PRICING.standardUah} грн
+          </span>
+          <span className="text-lg font-black text-emerald-400">
+            → {OFFLINE_CONSULTATION_PRICING.subscriberUah} грн
+          </span>
+          <span className="text-xs text-slate-300">
+            за очну консультацію та огляд спортивного лікаря.
+          </span>
+        </div>
+        <p className="text-[11px] text-emerald-200/80 leading-relaxed">
+          Знижка {OFFLINE_CONSULTATION_PRICING.discountUah} грн на одному візиті повністю окупає місяць підписки.
+        </p>
       </div>
 
       {/* Поле телефону батьків для квитанції */}
@@ -160,7 +191,7 @@ export default function SubscriptionPaywall({
           <span>💳</span>
         )}
         <span>
-          Оплатити {currentAmount} грн · Monobank / Apple Pay
+          Оплатити {formattedAmount} грн · Monobank / Apple Pay
         </span>
       </button>
 
@@ -192,7 +223,7 @@ export default function SubscriptionPaywall({
       <div className="bg-slate-950/70 rounded-2xl p-4 border border-slate-800/90 space-y-3">
         <div className="flex items-center justify-between border-b border-slate-800/80 pb-2.5">
           <span className="text-xs font-black uppercase tracking-wider text-sky-400 flex items-center gap-1.5">
-            <span>🛡️</span> Що входить у підписку:
+            <span>🛡️</span> Що входить у підписку ({PRICING_PLANS.MONTHLY.amountUah} грн/міс):
           </span>
           <span className="text-[10px] px-2 py-0.5 bg-sky-950/60 border border-sky-800 text-sky-300 rounded-full font-bold">
             6 послуг
@@ -200,72 +231,63 @@ export default function SubscriptionPaywall({
         </div>
 
         <div className="space-y-2.5">
-          {/* 1. Світлофор тренера */}
-          <div className="flex items-start gap-2.5 p-1 rounded-lg hover:bg-slate-900/40 transition-colors">
-            <div className="w-6 h-6 rounded-lg bg-emerald-500/20 text-emerald-400 flex items-center justify-center text-xs shrink-0 mt-0.5 font-bold">
-              🟢
-            </div>
-            <div className="space-y-0.5">
-              <div className="text-xs font-bold text-slate-200">Ранковий світлофор тренера</div>
-              <p className="text-[11px] text-slate-400 leading-tight">
-                Тренер щоранку бачить статус відновлення дитини перед виходом на поле та корегує навантаження.
-              </p>
-            </div>
-          </div>
-
-          {/* 2. Супровід лікаря */}
-          <div className="flex items-start gap-2.5 p-1 rounded-lg hover:bg-slate-900/40 transition-colors">
-            <div className="w-6 h-6 rounded-lg bg-sky-500/20 text-sky-400 flex items-center justify-center text-xs shrink-0 mt-0.5 font-bold">
-              🩺
-            </div>
-            <div className="space-y-0.5">
-              <div className="text-xs font-bold text-slate-200">Супровід спортивного лікаря</div>
-              <p className="text-[11px] text-slate-400 leading-tight">
-                Лікар бачить скарги на біль, оглядає карту тіла та надсилає персональні медичні рекомендації.
-              </p>
-            </div>
-          </div>
-
-          {/* 3. Профілактика травм */}
-          <div className="flex items-start gap-2.5 p-1 rounded-lg hover:bg-slate-900/40 transition-colors">
-            <div className="w-6 h-6 rounded-lg bg-amber-500/20 text-amber-400 flex items-center justify-center text-xs shrink-0 mt-0.5 font-bold">
-              ⚡
-            </div>
-            <div className="space-y-0.5">
-              <div className="text-xs font-bold text-slate-200">Профілактика надривів м&apos;язів</div>
-              <p className="text-[11px] text-slate-400 leading-tight">
-                Виявлення втоми, поганого сну та прихованого перенапруження за 24–48 год до появи травми.
-              </p>
-            </div>
-          </div>
-
-          {/* 4. Контроль росту PHV */}
+          {/* 1. Щомісячні заміри росту та ваги (PHV) */}
           <div className="flex items-start gap-2.5 p-1 rounded-lg hover:bg-slate-900/40 transition-colors">
             <div className="w-6 h-6 rounded-lg bg-indigo-500/20 text-indigo-400 flex items-center justify-center text-xs shrink-0 mt-0.5 font-bold">
               📏
             </div>
             <div className="space-y-0.5">
-              <div className="text-xs font-bold text-slate-200">Контроль стрибка росту (PHV)</div>
+              <div className="text-xs font-bold text-slate-200">
+                Щомісячні заміри росту та ваги в академії (PHV-профіль)
+              </div>
               <p className="text-[11px] text-slate-400 leading-tight">
-                Захист колін та сухожиль (профілактика Осгуда-Шлаттера) під час фази швидкого росту дитини.
+                Лікар щомісяця фіксує темп росту дитини та попереджає про «зону ризику» для колін і п&apos;ят (профілактика хвороби Осгуда-Шлаттера та Севера).
               </p>
             </div>
           </div>
 
-          {/* 5. План реабілітації RTP */}
+          {/* 2. Онлайн-супровід лікаря */}
+          <div className="flex items-start gap-2.5 p-1 rounded-lg hover:bg-slate-900/40 transition-colors">
+            <div className="w-6 h-6 rounded-lg bg-sky-500/20 text-sky-400 flex items-center justify-center text-xs shrink-0 mt-0.5 font-bold">
+              🩺
+            </div>
+            <div className="space-y-0.5">
+              <div className="text-xs font-bold text-slate-200">
+                Онлайн-супровід спортивного лікаря в Telegram
+              </div>
+              <p className="text-[11px] text-slate-400 leading-tight">
+                Швидка оцінка ситуації (чи можна сьогодні на тренування), відповіді щодо відновлення, розтяжки, режиму та контроль після очного огляду.
+              </p>
+            </div>
+          </div>
+
+          {/* 3. Ранковий світлофор готовності */}
+          <div className="flex items-start gap-2.5 p-1 rounded-lg hover:bg-slate-900/40 transition-colors">
+            <div className="w-6 h-6 rounded-lg bg-emerald-500/20 text-emerald-400 flex items-center justify-center text-xs shrink-0 mt-0.5 font-bold">
+              🟢
+            </div>
+            <div className="space-y-0.5">
+              <div className="text-xs font-bold text-slate-200">Ранковий світлофор готовності</div>
+              <p className="text-[11px] text-slate-400 leading-tight">
+                Фіксація сну, втоми та дискомфорту, щоб виявити перевантаження за 24–48 годин до травми.
+              </p>
+            </div>
+          </div>
+
+          {/* 4. Покроковий план реабілітації (RTP) */}
           <div className="flex items-start gap-2.5 p-1 rounded-lg hover:bg-slate-900/40 transition-colors">
             <div className="w-6 h-6 rounded-lg bg-rose-500/20 text-rose-400 flex items-center justify-center text-xs shrink-0 mt-0.5 font-bold">
               📋
             </div>
             <div className="space-y-0.5">
-              <div className="text-xs font-bold text-slate-200">Покроковий протокол повернення (RTP)</div>
+              <div className="text-xs font-bold text-slate-200">Покроковий план реабілітації (RTP)</div>
               <p className="text-[11px] text-slate-400 leading-tight">
-                При будь-якому пошкодженні — персональний комплекс вправ ЛФК для швидкого та безпечного відновлення.
+                Персональні вправи ЛФК та контроль повернення на поле після пошкоджень.
               </p>
             </div>
           </div>
 
-          {/* 6. Цифрова медкартка */}
+          {/* 5. Цифрова медкартка спортсмена */}
           <div className="flex items-start gap-2.5 p-1 rounded-lg hover:bg-slate-900/40 transition-colors">
             <div className="w-6 h-6 rounded-lg bg-purple-500/20 text-purple-400 flex items-center justify-center text-xs shrink-0 mt-0.5 font-bold">
               🗂️
@@ -273,11 +295,44 @@ export default function SubscriptionPaywall({
             <div className="space-y-0.5">
               <div className="text-xs font-bold text-slate-200">Цифрова медкартка спортсмена</div>
               <p className="text-[11px] text-slate-400 leading-tight">
-                Безстроковий електронний архів: допуски, скринінги, історія відновлення та динаміка розвитку завжди з вами.
+                Історія замірів, скарг, допусків та динаміка розвитку завжди під рукою у батьків.
+              </p>
+            </div>
+          </div>
+
+          {/* 6. Клубна знижка на очний прийом */}
+          <div className="flex items-start gap-2.5 p-1 rounded-lg hover:bg-slate-900/40 transition-colors">
+            <div className="w-6 h-6 rounded-lg bg-amber-500/20 text-amber-400 flex items-center justify-center text-xs shrink-0 mt-0.5 font-bold">
+              🎟️
+            </div>
+            <div className="space-y-0.5">
+              <div className="text-xs font-bold text-slate-200">
+                Клубна знижка −{OFFLINE_CONSULTATION_PRICING.discountUah} грн на очний прийом
+              </div>
+              <p className="text-[11px] text-slate-400 leading-tight">
+                {OFFLINE_CONSULTATION_PRICING.subscriberUah} грн замість стандартних{" "}
+                {OFFLINE_CONSULTATION_PRICING.standardUah} грн за очний огляд спортивного лікаря.
               </p>
             </div>
           </div>
         </div>
+      </div>
+
+      {/* Розділення форматів Онлайн та Офлайн */}
+      <div className="bg-slate-950/50 rounded-2xl p-4 border border-slate-800/80 space-y-2 text-[11px]">
+        <div className="text-xs font-bold text-slate-200 flex items-center gap-1.5">
+          <span>ℹ️</span>
+          <span>Як працює формат «Онлайн + Офлайн»:</span>
+        </div>
+        <p className="text-slate-400 leading-relaxed">
+          <strong className="text-sky-300">Онлайн (у підписці):</strong> навігація, первинна оцінка скарг, допуск до тренування, рекомендації щодо відновлення та супровід після огляду.
+        </p>
+        <p className="text-slate-400 leading-relaxed">
+          <strong className="text-emerald-300">
+            Офлайн ({OFFLINE_CONSULTATION_PRICING.subscriberUah} грн для підписників замість {OFFLINE_CONSULTATION_PRICING.standardUah} грн):
+          </strong>{" "}
+          точна діагностика при травмі або болю, що триває понад 3–5 днів, мануальні тести суглобів і зв&apos;язок, складання індивідуального плану лікування.
+        </p>
       </div>
 
       <div className="text-center text-[10px] text-slate-500">

@@ -644,8 +644,8 @@ export async function getAuthorizedPlayerCabinetData() {
       subscriptionDetails = {
         status: "unpaid",
         isActive: false,
-        amount_uah: 200,
-        plan_code: "monthly_200_uah",
+        amount_uah: 250,
+        plan_code: "monthly_250_uah",
       };
     }
   } catch {

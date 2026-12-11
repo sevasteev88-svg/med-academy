@@ -11,9 +11,11 @@ export type SubscriptionStatus =
   | "comped";    // Безкоштовний доступ / стипендіат від керівництва
 
 export type BillingPlanCode =
-  | "monthly_200_uah"   // 200 грн / місяць
+  | "monthly_250_uah"   // 250 грн / місяць
+  | "monthly_200_uah"   // legacy: 200 грн / місяць
   | "monthly_150_uah"   // legacy: 150 грн / місяць
-  | "annual_2000_uah"   // 2 000 грн / рік (10 місяців)
+  | "annual_2500_uah"   // 2 500 грн / рік (10 місяців)
+  | "annual_2000_uah"   // legacy: 2 000 грн / рік
   | "annual_1500_uah";  // legacy: 1 500 грн / рік
 
 export type PaymentProvider =
@@ -29,18 +31,24 @@ export type PaymentStatus =
 
 export const DEFAULT_MONOBANK_JAR_URL = "https://send.monobank.ua/jar/jzGthBnmx";
 
+export const OFFLINE_CONSULTATION_PRICING = {
+  standardUah: 750,
+  subscriberUah: 500,
+  discountUah: 250,
+} as const;
+
 export const PRICING_PLANS = {
   MONTHLY: {
-    code: "monthly_200_uah" as BillingPlanCode,
+    code: "monthly_250_uah" as BillingPlanCode,
     name: "Щомісячний план",
-    amountUah: 200,
+    amountUah: 250,
     interval: "month" as const,
-    description: "Персональний паспорт здоров'я та щоденний моніторинг",
+    description: "Персональний паспорт здоров'я, щомісячні заміри PHV, онлайн-супровід та клубна ціна на очний прийом",
   },
   ANNUAL: {
-    code: "annual_2000_uah" as BillingPlanCode,
+    code: "annual_2500_uah" as BillingPlanCode,
     name: "Річний абонемент",
-    amountUah: 2000,
+    amountUah: 2500,
     interval: "year" as const,
     discountMonths: 2,
     description: "10 місяців оплати + 2 місяці у подарунок",

@@ -772,7 +772,7 @@ export async function getParentPortalDataAction(
         isActive: isSubActive,
         status: (subRow?.status as SubscriptionStatus) || "unpaid",
         planCode: subRow?.plan_code || null,
-        amountUah: subRow ? Number(subRow.amount_uah) : 200,
+        amountUah: subRow ? Number(subRow.amount_uah) : 250,
         billingInterval: subRow?.billing_interval || null,
         currentPeriodEnd: subRow?.current_period_end || null,
         gracePeriodEndsAt: subRow?.grace_period_ends_at || null,

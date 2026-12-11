@@ -2036,6 +2036,17 @@ export default function ParentPortalClient({ rawToken, initialData }: Props) {
                     <p className="text-xs text-slate-300 mt-1 leading-relaxed">
                       Для термінових запитань про травму чи самопочуття ви можете написати лікарю напряму в Telegram або зателефонувати. Форма нижче також зберігає звернення в медкарту і дублює його в мед-чат клубу.
                     </p>
+                    <div className="mt-2.5 rounded-xl bg-slate-950/70 border border-slate-800/90 px-3 py-2 text-[11px] space-y-1">
+                      <div className="text-sky-300 font-semibold">
+                        🩺 Онлайн-супровід у Telegram — включено у підписку
+                      </div>
+                      <div className="text-emerald-300 font-semibold">
+                        🎟️ Очний огляд за клубною ціною — 500 грн{" "}
+                        <span className="text-slate-400 font-normal">
+                          (замість <span className="line-through">750 грн</span>)
+                        </span>
+                      </div>
+                    </div>
                   </div>
                 </div>
 
@@ -2233,8 +2244,8 @@ export default function ParentPortalClient({ rawToken, initialData }: Props) {
                       : data.subscription.status === "comped"
                       ? "Стипендіальний доступ від клубу"
                       : data.subscription.billingInterval === "year"
-                      ? "Річний абонемент · 2 000 грн / рік"
-                      : "Щомісячний план · 200 грн / міс"}
+                      ? `Річний абонемент · ${data.subscription.amountUah === 2000 ? "2 000" : "2 500"} грн / рік`
+                      : `Щомісячний план · ${data.subscription.amountUah || 250} грн / міс`}
                   </p>
                 </div>
                 {data.subscription.status === "trialing" ? (
@@ -2275,6 +2286,17 @@ export default function ParentPortalClient({ rawToken, initialData }: Props) {
                       : `${data.subscription.amountUah} грн`}
                   </div>
                 </div>
+              </div>
+
+              <div className="rounded-xl bg-emerald-950/40 border border-emerald-500/30 px-3 py-2 text-[11px] text-emerald-200 flex items-center gap-2">
+                <span>🎟️</span>
+                <span>
+                  Клубна ціна на очний прийом лікаря:{" "}
+                  <strong className="text-emerald-300">500 грн</strong>{" "}
+                  <span className="text-slate-400">
+                    (замість <span className="line-through">750 грн</span>)
+                  </span>
+                </span>
               </div>
 
               <div className="flex justify-end">

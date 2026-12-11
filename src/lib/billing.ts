@@ -5,13 +5,25 @@
 import crypto from "crypto";
 import {
   PRICING_PLANS,
+  OFFLINE_CONSULTATION_PRICING,
   type BillingPlanCode,
   type SubscriptionStatus,
   type PlayerSubscriptionStatusResult,
   type PaymentProvider,
 } from "../types/billing.ts";
 
-export { PRICING_PLANS };
+export { PRICING_PLANS, OFFLINE_CONSULTATION_PRICING };
+
+/**
+ * Перевіряє, чи є код тарифу річним (включно з legacy-тарифами)
+ */
+export function isAnnualPlanCode(planCode?: string | null): boolean {
+  return (
+    planCode === "annual_2500_uah" ||
+    planCode === "annual_2000_uah" ||
+    planCode === "annual_1500_uah"
+  );
+}
 
 /**
  * Перевіряє, чи підписка дає активний доступ до кабінету та анкет гравця
@@ -49,7 +61,7 @@ export function isSubscriptionAccessGranted(params: {
  */
 export function generateOrderReference(playerId: string, planCode: BillingPlanCode): string {
   const shortId = playerId.replace(/-/g, "").slice(0, 8);
-  const planPrefix = planCode === "annual_2000_uah" || planCode === "annual_1500_uah" ? "ANN" : "MTH";
+  const planPrefix = isAnnualPlanCode(planCode) ? "ANN" : "MTH";
   const ts = Date.now().toString(36).toUpperCase();
   const randomSuffix = crypto.randomBytes(2).toString("hex").toUpperCase();
   return `MED-${planPrefix}-${shortId}-${ts}${randomSuffix}`;
@@ -59,7 +71,7 @@ export function generateOrderReference(playerId: string, planCode: BillingPlanCo
  * Повертає конфігурацію та ціну за кодом тарифного плану
  */
 export function getPlanConfig(planCode: BillingPlanCode) {
-  if (planCode === "annual_2000_uah" || planCode === "annual_1500_uah") {
+  if (isAnnualPlanCode(planCode)) {
     return PRICING_PLANS.ANNUAL;
   }
   return PRICING_PLANS.MONTHLY;

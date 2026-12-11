@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createAdminClient } from "@/utils/supabase/admin";
 import {
+  PRICING_PLANS,
   calculateNextPeriodEnd,
   calculateGracePeriodEnd,
   generateWayForPaySignature,
@@ -143,7 +144,7 @@ export async function POST(request: NextRequest) {
 
       // 4. Оновлення статусу підписки гравця
       if (isSuccess && tx.player_id) {
-        // Визначаємо тривалість за сумою (2000 грн = рік, 200 грн = місяць)
+        // Визначаємо тривалість за сумою (2500/2000 грн = рік, 250/200 грн = місяць)
         const isAnnual = Number(tx.amount_uah) >= 1800;
         const interval = isAnnual ? "year" : "month";
         const nextPeriodEnd = calculateNextPeriodEnd(interval);
@@ -155,8 +156,8 @@ export async function POST(request: NextRequest) {
             club_id: tx.club_id,
             player_id: tx.player_id,
             status: "active" as SubscriptionStatus,
-            plan_code: isAnnual ? "annual_2000_uah" : "monthly_200_uah",
-            amount_uah: isAnnual ? 2000.0 : 200.0,
+            plan_code: isAnnual ? PRICING_PLANS.ANNUAL.code : PRICING_PLANS.MONTHLY.code,
+            amount_uah: isAnnual ? PRICING_PLANS.ANNUAL.amountUah : PRICING_PLANS.MONTHLY.amountUah,
             billing_interval: interval,
             current_period_start: new Date().toISOString(),
             current_period_end: nextPeriodEnd.toISOString(),

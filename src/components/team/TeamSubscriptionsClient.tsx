@@ -16,6 +16,7 @@ import {
   classifyPassportExpirationStatus,
   buildPassportReminderTelegramMessage,
 } from "@/lib/passport-reminder";
+import { isAnnualPlanCode } from "@/lib/billing";
 import type { SubscriptionStatus, BillingPlanCode } from "@/types/billing";
 import { POSITION_LABELS } from "@/lib/constants";
 
@@ -82,7 +83,7 @@ export default function TeamSubscriptionsClient({
 
   // Стан для модалки оплати
   const [payTargetPlayer, setPayTargetPlayer] = useState<PlayerSubItem | null>(null);
-  const [payPlan, setPayPlan] = useState<BillingPlanCode>("monthly_200_uah");
+  const [payPlan, setPayPlan] = useState<BillingPlanCode>("monthly_250_uah");
   const [payMethod, setPayMethod] = useState("Переказ на картку Monobank");
 
   // Стан для модалки квоти
@@ -148,7 +149,11 @@ export default function TeamSubscriptionsClient({
       if (p.subscription?.isActive) {
         if (p.subscription.status === "active") {
           activePaid++;
-          revenue += p.subscription.billingInterval === "year" ? Math.round(2000 / 12) : 200;
+          const subAmount =
+            Number(p.subscription.amountUah) ||
+            (p.subscription.billingInterval === "year" ? 2500 : 250);
+          revenue +=
+            p.subscription.billingInterval === "year" ? Math.round(subAmount / 12) : subAmount;
         } else if (p.subscription.status === "comped") {
           comped++;
         } else if (p.subscription.status === "trialing") {
@@ -184,7 +189,7 @@ export default function TeamSubscriptionsClient({
       });
 
       if (res.success) {
-        const isAnn = payPlan === "annual_2000_uah" || payPlan === "annual_1500_uah";
+        const isAnn = isAnnualPlanCode(payPlan);
         const futureDate = new Date();
         if (isAnn) futureDate.setFullYear(futureDate.getFullYear() + 1);
         else futureDate.setMonth(futureDate.getMonth() + 1);
@@ -196,7 +201,7 @@ export default function TeamSubscriptionsClient({
               subscription: {
                 status: "active" as SubscriptionStatus,
                 planCode: payPlan,
-                amountUah: isAnn ? 2000 : 200,
+                amountUah: isAnn ? 2500 : 250,
                 billingInterval: isAnn ? "year" : "month",
                 currentPeriodEnd: futureDate.toISOString(),
                 compedReason: payMethod,
@@ -239,8 +244,8 @@ export default function TeamSubscriptionsClient({
               ...p,
               subscription: {
                 status: "comped" as SubscriptionStatus,
-                planCode: "monthly_200_uah",
-                amountUah: 200,
+                planCode: "monthly_250_uah",
+                amountUah: 250,
                 billingInterval: "month",
                 currentPeriodEnd: futureDate,
                 compedReason: finalReason,
@@ -679,7 +684,9 @@ export default function TeamSubscriptionsClient({
                         <td className="py-3 px-3">
                           {isAct ? (
                             <span className="font-semibold text-slate-200">
-                              {sub?.planCode === "annual_2000_uah" || sub?.planCode === "annual_1500_uah" ? "2 000 грн / рік" : "200 грн / міс"}
+                              {isAnnualPlanCode(sub?.planCode)
+                                ? `${sub?.amountUah === 2000 ? "2 000" : "2 500"} грн / рік`
+                                : `${sub?.amountUah || 250} грн / міс`}
                             </span>
                           ) : isCmp ? (
                             <span className="text-emerald-400 font-medium">Безкоштовно</span>
@@ -745,7 +752,7 @@ export default function TeamSubscriptionsClient({
                                 type="button"
                                 onClick={() => {
                                   setPayTargetPlayer(p);
-                                  setPayPlan("monthly_200_uah");
+                                  setPayPlan("monthly_250_uah");
                                 }}
                                 className="px-2.5 py-1 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/30 text-emerald-300 font-bold text-[11px] transition-colors"
                                 title="Зарахувати оплату батьків"
@@ -815,28 +822,28 @@ export default function TeamSubscriptionsClient({
               <div className="grid grid-cols-2 gap-2.5">
                 <button
                   type="button"
-                  onClick={() => setPayPlan("monthly_200_uah")}
+                  onClick={() => setPayPlan("monthly_250_uah")}
                   className={`p-3 rounded-2xl border text-left transition-all ${
-                    payPlan === "monthly_200_uah"
+                    payPlan === "monthly_250_uah"
                       ? "bg-sky-500/20 border-sky-500 text-white"
                       : "bg-slate-950 border-slate-800 text-slate-400"
                   }`}
                 >
                   <div className="text-[11px] font-medium text-slate-400">1 місяць</div>
-                  <div className="text-base font-black text-white">200 грн</div>
+                  <div className="text-base font-black text-white">250 грн</div>
                 </button>
 
                 <button
                   type="button"
-                  onClick={() => setPayPlan("annual_2000_uah")}
+                  onClick={() => setPayPlan("annual_2500_uah")}
                   className={`p-3 rounded-2xl border text-left transition-all ${
-                    payPlan === "annual_2000_uah" || payPlan === "annual_1500_uah"
+                    isAnnualPlanCode(payPlan)
                       ? "bg-emerald-500/20 border-emerald-500 text-white"
                       : "bg-slate-950 border-slate-800 text-slate-400"
                   }`}
                 >
                   <div className="text-[11px] font-medium text-slate-400">1 рік (12 міс)</div>
-                  <div className="text-base font-black text-emerald-300">2 000 грн</div>
+                  <div className="text-base font-black text-emerald-300">2 500 грн</div>
                 </button>
               </div>
             </div>
@@ -1066,7 +1073,7 @@ export default function TeamSubscriptionsClient({
                     : -1,
                   expiryDateStr: reminderTargetPlayer.subscription?.currentPeriodEnd?.split("T")[0],
                   paymentUrl: monobankJarUrl || "https://send.monobank.ua/jar/jzGthBnmx",
-                  planAmountUah: reminderTargetPlayer.subscription?.amountUah || 200,
+                  planAmountUah: reminderTargetPlayer.subscription?.amountUah || 250,
                 }).replace(/<[^>]+>/g, "")}
               </div>
             </div>
@@ -1101,7 +1108,7 @@ export default function TeamSubscriptionsClient({
                       : -1,
                     expiryDateStr: reminderTargetPlayer.subscription?.currentPeriodEnd?.split("T")[0],
                     paymentUrl: monobankJarUrl || "https://send.monobank.ua/jar/jzGthBnmx",
-                    planAmountUah: reminderTargetPlayer.subscription?.amountUah || 200,
+                    planAmountUah: reminderTargetPlayer.subscription?.amountUah || 250,
                   }).replace(/<[^>]+>/g, "");
                   navigator.clipboard.writeText(txt);
                   setCopiedText(true);
