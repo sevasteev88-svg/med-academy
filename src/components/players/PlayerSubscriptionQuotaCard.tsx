@@ -51,9 +51,10 @@ export default function PlayerSubscriptionQuotaCard({
   const [customReason, setCustomReason] = useState("");
   const [message, setMessage] = useState<{ type: "success" | "error"; text: string } | null>(null);
 
-  const isComped = sub?.status === "comped";
-  const isActive = sub?.status === "active";
-  const isUnpaid = !sub || sub.status === "unpaid" || sub.status === "past_due";
+  const isComped = sub?.status === "comped" && sub?.isActive;
+  const isActive = sub?.status === "active" && sub?.isActive;
+  const isTrial = sub?.status === "trialing" && sub?.isActive;
+  const isUnpaid = !sub || !sub.isActive || sub.status === "unpaid" || sub.status === "past_due";
 
   const getDaysLeft = (dateStr?: string) => {
     if (!dateStr) return 0;
@@ -178,6 +179,12 @@ export default function PlayerSubscriptionQuotaCard({
                   Оплачено батьками
                 </span>
               )}
+              {isTrial && (
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-indigo-500/15 text-indigo-300 border border-indigo-500/30">
+                  <span className="w-1.5 h-1.5 rounded-full bg-indigo-400 animate-pulse" />
+                  Тестовий період
+                </span>
+              )}
               {isUnpaid && (
                 <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-amber-500/15 text-amber-300 border border-amber-500/30">
                   <span className="w-1.5 h-1.5 rounded-full bg-amber-400" />
@@ -253,6 +260,24 @@ export default function PlayerSubscriptionQuotaCard({
               Гравець має повний доступ до щоденних анкет самопочуття без необхідності щомісячної оплати батьками.
             </p>
           </>
+        ) : isTrial ? (
+          <>
+            <div className="flex justify-between items-center text-slate-300">
+              <span className="text-slate-400">Статус:</span>
+              <span className="font-semibold text-indigo-300">
+                {sub?.compedReason || "Тестовий доступ"}
+              </span>
+            </div>
+            <div className="flex justify-between items-center text-slate-300">
+              <span className="text-slate-400">Діє до:</span>
+              <span className="font-semibold text-white">
+                {sub?.currentPeriodEnd ? new Date(sub.currentPeriodEnd).toLocaleDateString("uk-UA") : "—"} (залишилось {getDaysLeft(sub?.currentPeriodEnd)} дн.)
+              </span>
+            </div>
+            <p className="text-[11px] text-slate-400 pt-1 border-t border-slate-800/60">
+              Діє безкоштовний тестовий доступ. Після завершення періоду кабінет автоматично перейде в режим очікування оплати.
+            </p>
+          </>
         ) : isActive ? (
           <>
             <div className="flex justify-between items-center text-slate-300">
@@ -308,7 +333,7 @@ export default function PlayerSubscriptionQuotaCard({
           </button>
 
           {/* Кнопка 3: Скасування доступу / переведення на Soft-lock */}
-          {(isComped || isActive) && (
+          {(isComped || isActive || isTrial) && (
             <button
               type="button"
               onClick={handleRevokeQuota}

@@ -123,3 +123,21 @@ test("Parent Portal: migration adds is_read_by_coach and filled_by, and UI wires
   );
   assert.ok(readinessClient.includes("CoachParentAlertsBanner"));
 });
+
+test("Parent Portal: captures parent full name & phone into guardians and supports trialing UI", () => {
+  const portalClient = fs.readFileSync(
+    path.join(process.cwd(), "src/components/parent/ParentPortalClient.tsx"),
+    "utf8"
+  );
+  assert.ok(portalClient.includes("signerPhone"));
+  assert.ok(portalClient.includes("submitParentContactProfileAction"));
+  assert.ok(portalClient.includes('status === "trialing"'));
+
+  const portalActions = fs.readFileSync(
+    path.join(process.cwd(), "src/actions/parent-portal-actions.ts"),
+    "utf8"
+  );
+  assert.ok(portalActions.includes("upsertParentGuardianAndContact"));
+  assert.ok(portalActions.includes("submitParentContactProfileAction"));
+  assert.ok(portalActions.includes('.from("guardians")'));
+});

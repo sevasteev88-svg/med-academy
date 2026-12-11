@@ -72,6 +72,26 @@ test("Фаза 2 — Білінг B2B2C, Еквайринг (WayForPay / Mono) �
       true,
       "comped статус надає повний безкоштовний доступ"
     );
+
+    // Активний 7-денний тестовий доступ (trialing) та автоматичне блокування після закінчення
+    const trial7DaysEnd = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
+    assert.equal(
+      isSubscriptionAccessGranted({
+        status: "trialing",
+        currentPeriodEnd: trial7DaysEnd,
+      }),
+      true,
+      "trialing у межах 7 днів відкриває повний доступ"
+    );
+
+    assert.equal(
+      isSubscriptionAccessGranted({
+        status: "trialing",
+        currentPeriodEnd: pastDate,
+      }),
+      false,
+      "trialing після закінчення 7 днів автоматично блокує доступ"
+    );
   });
 
   await t.test("3. Вебхук WayForPay: перевірка розрахунку сигнатури відповіді accept", () => {

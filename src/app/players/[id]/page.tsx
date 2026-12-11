@@ -43,6 +43,7 @@ import type { PlayerMedicalAnamnesis } from "@/types/player-anamnesis";
 import PlayerProfileTabs from "@/components/players/PlayerProfileTabs";
 import type { MedicalTreatmentEntry } from "@/types/pharmacy";
 import { calculateAcwr } from "@/types/workload";
+import { isSubscriptionAccessGranted } from "@/lib/billing";
 import {
   getPlayerConsentSummary,
   getActiveConsentDocuments,
@@ -1067,7 +1068,11 @@ export default async function PlayerDetailPage({ params, searchParams }: { param
                   playerSub
                     ? {
                         status: playerSub.status,
-                        isActive: playerSub.status === "comped" || playerSub.status === "active",
+                        isActive: isSubscriptionAccessGranted({
+                          status: playerSub.status,
+                          currentPeriodEnd: playerSub.current_period_end,
+                          gracePeriodEndsAt: playerSub.grace_period_ends_at,
+                        }),
                         planCode: playerSub.plan_code,
                         amountUah: Number(playerSub.amount_uah),
                         billingInterval: playerSub.billing_interval,

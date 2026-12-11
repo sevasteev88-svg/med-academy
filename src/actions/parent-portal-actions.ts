@@ -330,6 +330,7 @@ export async function getParentPortalDataAction(
     wellnessHistoryRes,
     nutritionRes,
     medTg,
+    guardiansRes,
   ] = await Promise.all([
     admin
       .from("players")
@@ -398,6 +399,12 @@ export async function getParentPortalDataAction(
       .order("date", { ascending: false })
       .limit(1),
     getClubMedicalTelegramConfig(tokenRow.club_id),
+    admin
+      .from("guardians")
+      .select("id, full_name, relation, phone, is_primary")
+      .eq("player_id", tokenRow.player_id)
+      .order("is_primary", { ascending: false })
+      .order("created_at", { ascending: true }),
   ]);
 
   const player = playerRes.data as any;
@@ -663,11 +670,14 @@ export async function getParentPortalDataAction(
     "Протягом 30–45 хв після навантаження: вода + банан / йогурт або повноцінний прийом їжі з білком.",
   ];
 
-  // Екстрені контакти сім'ї з анамнезу
+  // Екстрені контакти сім'ї з анамнезу (+ fallback з таблиці guardians)
   const ecRaw = (latestAnamnesisRow?.data?.emergency_contacts || {}) as Record<string, any>;
+  const primaryGuardian = (guardiansRes.data || [])[0] as
+    | { id: string; full_name: string; relation: string; phone: string; is_primary: boolean }
+    | undefined;
   const emergencyContacts = {
-    primaryName: String(ecRaw.primaryName || ""),
-    primaryPhone: String(ecRaw.primaryPhone || ""),
+    primaryName: String(ecRaw.primaryName || primaryGuardian?.full_name || ""),
+    primaryPhone: String(ecRaw.primaryPhone || primaryGuardian?.phone || ""),
     secondaryName: String(ecRaw.secondaryName || ""),
     secondaryPhone: String(ecRaw.secondaryPhone || ""),
     pickupAuthorized: String(ecRaw.pickupAuthorized || ""),
@@ -773,6 +783,164 @@ export async function getParentPortalDataAction(
   };
 }
 
+async function upsertParentGuardianAndContact(
+  admin: ReturnType<typeof createAdminClient>,
+  params: {
+    clubId: string;
+    playerId: string;
+    tokenId?: string | null;
+    existingGuardianId?: string | null;
+    fullName: string;
+    relation?: string;
+    phone: string;
+  }
+): Promise<{ guardianId: string | null }> {
+  const clubId = params.clubId || DEFAULT_CLUB_ID;
+  const fullName = params.fullName.trim().slice(0, 120);
+  const phone = params.phone.trim().slice(0, 40);
+  const relation = (params.relation || "mother").trim() || "mother";
+  const nowIso = new Date().toISOString();
+
+  if (!fullName || !phone) {
+    return { guardianId: params.existingGuardianId || null };
+  }
+
+  let savedGuardianId: string | null = params.existingGuardianId || null;
+
+  try {
+    const { data: existingList } = await admin
+      .from("guardians")
+      .select("id, phone, is_primary")
+      .eq("player_id", params.playerId)
+      .eq("club_id", clubId)
+      .order("is_primary", { ascending: false })
+      .order("created_at", { ascending: true });
+
+    const rows = existingList || [];
+    const normalizedInputDigits = phone.replace(/\D/g, "");
+    const matched =
+      (params.existingGuardianId
+        ? rows.find((g) => g.id === params.existingGuardianId)
+        : undefined) ||
+      rows.find(
+        (g) =>
+          normalizedInputDigits.length >= 7 &&
+          String(g.phone || "").replace(/\D/g, "") === normalizedInputDigits
+      );
+
+    if (matched) {
+      await admin
+        .from("guardians")
+        .update({
+          full_name: fullName,
+          relation,
+          phone,
+          updated_at: nowIso,
+        })
+        .eq("id", matched.id);
+      savedGuardianId = matched.id;
+    } else {
+      const newId = crypto.randomUUID();
+      const { data: inserted, error: insErr } = await admin
+        .from("guardians")
+        .insert({
+          id: newId,
+          club_id: clubId,
+          player_id: params.playerId,
+          full_name: fullName,
+          relation,
+          phone,
+          is_primary: rows.length === 0,
+          created_at: nowIso,
+          updated_at: nowIso,
+        })
+        .select("id")
+        .maybeSingle();
+
+      if (!insErr && inserted?.id) {
+        savedGuardianId = inserted.id;
+      }
+    }
+
+    if (
+      params.tokenId &&
+      savedGuardianId &&
+      params.existingGuardianId !== savedGuardianId
+    ) {
+      await admin
+        .from("parent_portal_tokens")
+        .update({ guardian_id: savedGuardianId })
+        .eq("id", params.tokenId);
+    }
+  } catch {}
+
+  try {
+    const { data: subRow } = await admin
+      .from("player_subscriptions")
+      .select("id, payer_phone")
+      .eq("player_id", params.playerId)
+      .maybeSingle();
+
+    if (subRow && !String(subRow.payer_phone || "").trim()) {
+      await admin
+        .from("player_subscriptions")
+        .update({
+          payer_name: fullName,
+          payer_phone: phone,
+          updated_at: nowIso,
+        })
+        .eq("id", subRow.id);
+    }
+  } catch {}
+
+  try {
+    const { data: latestRow } = await admin
+      .from("player_anamnesis")
+      .select(
+        "jersey_number, phone, blood_type, allergies, past_injuries, initial_height, initial_weight, data"
+      )
+      .eq("player_id", params.playerId)
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+
+    const prevData = (latestRow?.data as Record<string, any>) || {};
+    const prevEc = (prevData.emergency_contacts || {}) as Record<string, any>;
+
+    if (!String(prevEc.primaryPhone || "").trim()) {
+      const timezone = await getClubTimezone(clubId);
+      const today = getClubDate(timezone);
+
+      await admin.from("player_anamnesis").insert({
+        club_id: clubId,
+        player_id: params.playerId,
+        date: today,
+        jersey_number: latestRow?.jersey_number ?? null,
+        phone: phone || latestRow?.phone || null,
+        blood_type: latestRow?.blood_type ?? null,
+        allergies: latestRow?.allergies ?? null,
+        past_injuries: latestRow?.past_injuries ?? null,
+        initial_height: latestRow?.initial_height ?? null,
+        initial_weight: latestRow?.initial_weight ?? null,
+        data: {
+          ...prevData,
+          emergency_contacts: {
+            primaryName: String(prevEc.primaryName || fullName).slice(0, 100),
+            primaryPhone: phone.slice(0, 40),
+            secondaryName: String(prevEc.secondaryName || ""),
+            secondaryPhone: String(prevEc.secondaryPhone || ""),
+            pickupAuthorized: String(prevEc.pickupAuthorized || ""),
+            familyDoctorPhone: String(prevEc.familyDoctorPhone || ""),
+          },
+          updated_at: nowIso,
+        },
+      } as any);
+    }
+  } catch {}
+
+  return { guardianId: savedGuardianId };
+}
+
 /**
  * Підписання згод/дозволів батьками прямо з Сімейного кабінету (без окремого OTP,
  * оскільки доступ автентифікований персональним 256-бітним токеном батьків).
@@ -783,6 +951,7 @@ export async function submitParentConsentsAction(input: {
   selectedScopes: ConsentScope[];
   signerFullName: string;
   signerRelation: string;
+  signerPhone?: string;
   playerAssent?: boolean;
 }): Promise<{ success?: boolean; grantedCount?: number; error?: string }> {
   if (!input.rawToken || !input.signerFullName.trim()) {
@@ -790,6 +959,11 @@ export async function submitParentConsentsAction(input: {
   }
   if (!input.selectedScopes || input.selectedScopes.length === 0) {
     return { error: "Увімкніть хоча б один дозвіл перемикачем." };
+  }
+
+  const cleanPhone = input.signerPhone?.trim() || "";
+  if (input.signerPhone !== undefined && cleanPhone.replace(/\D/g, "").length < 7) {
+    return { error: "Вкажіть коректний контактний номер телефону (мінімум 7 цифр)." };
   }
 
   const admin = createAdminClient();
@@ -825,12 +999,26 @@ export async function submitParentConsentsAction(input: {
     }
   }
 
+  let resolvedGuardianId: string | null = tokenRow.guardian_id || null;
+  if (cleanPhone && cleanPhone.replace(/\D/g, "").length >= 7) {
+    const upserted = await upsertParentGuardianAndContact(admin, {
+      clubId: tokenRow.club_id,
+      playerId: tokenRow.player_id,
+      tokenId: tokenRow.id,
+      existingGuardianId: tokenRow.guardian_id,
+      fullName: signerFullName,
+      relation: input.signerRelation || "mother",
+      phone: cleanPhone,
+    });
+    resolvedGuardianId = upserted.guardianId;
+  }
+
   const rowsToInsert = input.selectedScopes.map((scope) => {
     const doc = activeDocs[scope];
     return {
       club_id: tokenRow.club_id,
       player_id: tokenRow.player_id,
-      guardian_id: tokenRow.guardian_id || null,
+      guardian_id: resolvedGuardianId,
       scope,
       document_id: doc.id,
       method: "e_signature",
@@ -844,6 +1032,7 @@ export async function submitParentConsentsAction(input: {
         signer_full_name: signerFullName,
         signer_name: signerFullName,
         signer_relation: input.signerRelation || "mother",
+        ...(cleanPhone ? { signer_phone: cleanPhone } : {}),
         document_version: doc?.version || "1.0",
         source: "parent_portal",
         token_id: tokenRow.id,
@@ -881,6 +1070,80 @@ export async function submitParentConsentsAction(input: {
 }
 
 /**
+ * Збереження контактних даних батьків (ПІБ + телефон) безпосередньо при вході до Сімейного кабінету.
+ */
+export async function submitParentContactProfileAction(input: {
+  rawToken: string;
+  fullName: string;
+  phone: string;
+  relation?: string;
+}): Promise<{
+  success?: boolean;
+  fullName?: string;
+  phone?: string;
+  relation?: string;
+  error?: string;
+}> {
+  if (!input.rawToken || input.rawToken.trim().length < 16) {
+    return { error: "Недійсне посилання сімейного доступу." };
+  }
+  const fullName = input.fullName.trim();
+  const phone = input.phone.trim();
+  const relation = (input.relation || "mother").trim() || "mother";
+
+  if (!fullName) {
+    return { error: "Вкажіть ПІБ законного представника." };
+  }
+  if (phone.replace(/\D/g, "").length < 7) {
+    return { error: "Вкажіть коректний контактний номер телефону (мінімум 7 цифр)." };
+  }
+
+  const admin = createAdminClient();
+  const tokenHash = hashToken(input.rawToken);
+  const { data: tokenRow } = await admin
+    .from("parent_portal_tokens")
+    .select("id, club_id, player_id, guardian_id, is_active")
+    .eq("token_hash", tokenHash)
+    .maybeSingle();
+
+  if (!tokenRow || !tokenRow.is_active) {
+    return { error: "Посилання сімейного доступу недійсне або відкликане." };
+  }
+
+  await upsertParentGuardianAndContact(admin, {
+    clubId: tokenRow.club_id,
+    playerId: tokenRow.player_id,
+    tokenId: tokenRow.id,
+    existingGuardianId: tokenRow.guardian_id,
+    fullName,
+    relation,
+    phone,
+  });
+
+  await logAudit({
+    action: "parent_contact_update",
+    entity: "guardian",
+    entityId: tokenRow.id,
+    playerId: tokenRow.player_id,
+    clubId: tokenRow.club_id,
+    allowPublic: true,
+    meta: {
+      source: "parent_portal",
+      relation,
+    },
+  });
+
+  revalidatePath(`/players/${tokenRow.player_id}`);
+  revalidatePath("/consents");
+  return {
+    success: true,
+    fullName: fullName.slice(0, 120),
+    phone: phone.slice(0, 40),
+    relation,
+  };
+}
+
+/**
  * Надсилання повідомлення від батьків лікарю клубу (хвороба вдома, травма, пропуск, ЛФК виконано).
  */
 export async function submitParentMessageAction(input: {
@@ -897,7 +1160,7 @@ export async function submitParentMessageAction(input: {
   const tokenHash = hashToken(input.rawToken);
   const { data: tokenRow } = await admin
     .from("parent_portal_tokens")
-    .select("id, club_id, player_id, is_active")
+    .select("id, club_id, player_id, guardian_id, is_active")
     .eq("token_hash", tokenHash)
     .maybeSingle();
 
@@ -1112,7 +1375,7 @@ export async function submitParentWellnessAction(input: {
 
   const { data: tokenRow } = await admin
     .from("parent_portal_tokens")
-    .select("id, club_id, player_id, is_active")
+    .select("id, club_id, player_id, guardian_id, is_active")
     .eq("token_hash", tokenHash)
     .maybeSingle();
 
@@ -1348,7 +1611,7 @@ export async function submitParentPediatricAnamnesisAction(input: {
 
   const { data: tokenRow } = await admin
     .from("parent_portal_tokens")
-    .select("id, club_id, player_id, is_active")
+    .select("id, club_id, player_id, guardian_id, is_active")
     .eq("token_hash", tokenHash)
     .maybeSingle();
 
@@ -1478,7 +1741,7 @@ export async function submitParentEmergencyContactsAction(input: {
 
   const { data: tokenRow } = await admin
     .from("parent_portal_tokens")
-    .select("id, club_id, player_id, is_active")
+    .select("id, club_id, player_id, guardian_id, is_active")
     .eq("token_hash", tokenHash)
     .maybeSingle();
 
@@ -1529,6 +1792,16 @@ export async function submitParentEmergencyContactsAction(input: {
   if (insertErr) {
     return { error: `Не вдалося зберегти контакти: ${insertErr.message}` };
   }
+
+  await upsertParentGuardianAndContact(admin, {
+    clubId,
+    playerId: tokenRow.player_id,
+    tokenId: tokenRow.id,
+    existingGuardianId: tokenRow.guardian_id,
+    fullName: cleanContacts.primaryName,
+    relation: "mother",
+    phone: cleanContacts.primaryPhone,
+  });
 
   revalidatePath(`/players/${tokenRow.player_id}`);
   return { success: true, emergencyContacts: cleanContacts };
@@ -1604,7 +1877,7 @@ export async function uploadParentMedicalCertificateAction(
 
   const { data: tokenRow } = await admin
     .from("parent_portal_tokens")
-    .select("id, club_id, player_id, is_active")
+    .select("id, club_id, player_id, guardian_id, is_active")
     .eq("token_hash", tokenHash)
     .maybeSingle();
 

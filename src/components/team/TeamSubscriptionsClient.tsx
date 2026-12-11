@@ -42,6 +42,7 @@ interface StatsData {
   totalPlayers: number;
   activePaidCount: number;
   compedCount: number;
+  trialCount?: number;
   unpaidCount: number;
   totalMonthlyRevenueUah: number;
   collectionRatePercent: number;
@@ -75,7 +76,7 @@ export default function TeamSubscriptionsClient({
   const [players, setPlayers] = useState<PlayerSubItem[]>(initialPlayers);
   const [stats, setStats] = useState<StatsData>(initialStats);
   const [selectedTeam, setSelectedTeam] = useState<string>(currentTeamId);
-  const [statusFilter, setStatusFilter] = useState<"all" | "active" | "comped" | "unpaid">("all");
+  const [statusFilter, setStatusFilter] = useState<"all" | "active" | "comped" | "trialing" | "unpaid">("all");
   const [searchQuery, setSearchQuery] = useState("");
   const [isPending, startTransition] = useTransition();
 
@@ -107,14 +108,16 @@ export default function TeamSubscriptionsClient({
     // 2. Фільтр статусу
     const isAct = p.subscription?.status === "active" && p.subscription?.isActive;
     const isCmp = p.subscription?.status === "comped" && p.subscription?.isActive;
+    const isTrial = p.subscription?.status === "trialing" && p.subscription?.isActive;
     const isUnp = !p.subscription || !p.subscription.isActive || p.subscription.status === "unpaid";
 
     if (isCoach) {
-      if (statusFilter === "active" && !(isAct || isCmp)) return false;
+      if (statusFilter === "active" && !(isAct || isCmp || isTrial)) return false;
       if (statusFilter === "unpaid" && !isUnp) return false;
     } else {
       if (statusFilter === "active" && !isAct) return false;
       if (statusFilter === "comped" && !isCmp) return false;
+      if (statusFilter === "trialing" && !isTrial) return false;
       if (statusFilter === "unpaid" && !isUnp) return false;
     }
 
@@ -137,6 +140,7 @@ export default function TeamSubscriptionsClient({
   const recalculateStats = (updatedList: PlayerSubItem[]) => {
     let activePaid = 0;
     let comped = 0;
+    let trialing = 0;
     let unpaid = 0;
     let revenue = 0;
 
@@ -147,6 +151,8 @@ export default function TeamSubscriptionsClient({
           revenue += p.subscription.billingInterval === "year" ? Math.round(2000 / 12) : 200;
         } else if (p.subscription.status === "comped") {
           comped++;
+        } else if (p.subscription.status === "trialing") {
+          trialing++;
         }
       } else {
         unpaid++;
@@ -158,9 +164,10 @@ export default function TeamSubscriptionsClient({
       totalPlayers: total,
       activePaidCount: activePaid,
       compedCount: comped,
+      trialCount: trialing,
       unpaidCount: unpaid,
       totalMonthlyRevenueUah: revenue,
-      collectionRatePercent: total > 0 ? Math.round(((activePaid + comped) / total) * 100) : 0,
+      collectionRatePercent: total > 0 ? Math.round(((activePaid + comped + trialing) / total) * 100) : 0,
     });
   };
 
@@ -446,7 +453,7 @@ export default function TeamSubscriptionsClient({
             <div className="bg-slate-900/80 border border-slate-800 rounded-2xl p-4 space-y-1">
               <div className="text-[11px] font-semibold text-slate-400">Активний профіль</div>
               <div className="text-xl font-black text-emerald-400">
-                {stats.activePaidCount + stats.compedCount}{" "}
+                {stats.activePaidCount + stats.compedCount + (stats.trialCount || 0)}{" "}
                 <span className="text-xs font-bold text-slate-400">/ {stats.totalPlayers}</span>
               </div>
               <div className="text-[10px] text-emerald-400/80">доступ відкрито</div>
@@ -520,13 +527,14 @@ export default function TeamSubscriptionsClient({
           {(isCoach
             ? [
                 { id: "all", label: `Всі (${players.length})` },
-                { id: "active", label: `Активні (${stats.activePaidCount + stats.compedCount})` },
+                { id: "active", label: `Активні (${stats.activePaidCount + stats.compedCount + (stats.trialCount || 0)})` },
                 { id: "unpaid", label: `Очікують (${stats.unpaidCount})` },
               ]
             : [
                 { id: "all", label: `Всі (${players.length})` },
                 { id: "active", label: `Оплачено (${stats.activePaidCount})` },
                 { id: "comped", label: `Квота (${stats.compedCount})` },
+                { id: "trialing", label: `Тест (${stats.trialCount || 0})` },
                 { id: "unpaid", label: `Очікують (${stats.unpaidCount})` },
               ]
           ).map((tab) => (
@@ -593,6 +601,7 @@ export default function TeamSubscriptionsClient({
                   const sub = p.subscription;
                   const isAct = sub?.status === "active" && sub?.isActive;
                   const isCmp = sub?.status === "comped" && sub?.isActive;
+                  const isTrial = sub?.status === "trialing" && sub?.isActive;
                   const isUnp = !sub || !sub.isActive || sub.status === "unpaid";
 
                   return (
@@ -624,10 +633,10 @@ export default function TeamSubscriptionsClient({
                       {/* Статус */}
                       <td className="py-3 px-3">
                         {isCoach ? (
-                          isAct || isCmp ? (
+                          isAct || isCmp || isTrial ? (
                             <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
                               <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
-                              Активний профіль
+                              {isTrial ? "Тестовий період" : "Активний профіль"}
                             </span>
                           ) : (
                             <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-amber-500/15 text-amber-300 border border-amber-500/30">
@@ -649,6 +658,12 @@ export default function TeamSubscriptionsClient({
                                 Квота клубу
                               </span>
                             )}
+                            {isTrial && (
+                              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-indigo-500/15 text-indigo-300 border border-indigo-500/30">
+                                <span className="w-1.5 h-1.5 rounded-full bg-indigo-400 animate-pulse" />
+                                Тестовий період
+                              </span>
+                            )}
                             {isUnp && (
                               <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-amber-500/15 text-amber-300 border border-amber-500/30">
                                 <span className="w-1.5 h-1.5 rounded-full bg-amber-400" />
@@ -668,6 +683,8 @@ export default function TeamSubscriptionsClient({
                             </span>
                           ) : isCmp ? (
                             <span className="text-emerald-400 font-medium">Безкоштовно</span>
+                          ) : isTrial ? (
+                            <span className="text-indigo-300 font-medium">Тест (0 грн)</span>
                           ) : (
                             <span className="text-slate-500">—</span>
                           )}
@@ -695,10 +712,10 @@ export default function TeamSubscriptionsClient({
                       {/* Примітка */}
                       <td className="py-3 px-3 max-w-[180px] truncate text-slate-400 text-[11px]">
                         {isCoach
-                          ? isAct || isCmp
+                          ? isAct || isCmp || isTrial
                             ? "Доступ відкрито"
                             : "Soft-lock в кабінеті"
-                          : sub?.compedReason || (isAct ? "Monobank" : "—")}
+                          : sub?.compedReason || (isAct ? "Monobank" : isTrial ? "Тестовий доступ" : "—")}
                       </td>
 
                       {/* Швидкі дії */}
@@ -750,7 +767,7 @@ export default function TeamSubscriptionsClient({
                               </button>
 
                               {/* Скасувати (якщо активний) */}
-                              {(isAct || isCmp) && (
+                              {(isAct || isCmp || isTrial) && (
                                 <button
                                   type="button"
                                   onClick={() => handleRevoke(p)}

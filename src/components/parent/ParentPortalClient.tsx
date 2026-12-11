@@ -10,6 +10,7 @@ import {
 import {
   submitParentAttendanceAction,
   submitParentConsentsAction,
+  submitParentContactProfileAction,
   submitParentEmergencyContactsAction,
   submitParentMessageAction,
   submitParentPediatricAnamnesisAction,
@@ -51,10 +52,19 @@ export default function ParentPortalClient({ rawToken, initialData }: Props) {
     gps: false,
     photo: false,
   });
-  const [signerName, setSignerName] = useState("");
+  const [signerName, setSignerName] = useState(
+    initialData.emergencyContacts.primaryName || ""
+  );
+  const [signerPhone, setSignerPhone] = useState(
+    initialData.emergencyContacts.primaryPhone || ""
+  );
   const [signerRelation, setSignerRelation] = useState("mother");
   const [playerAssent, setPlayerAssent] = useState(false);
   const [consentFeedback, setConsentFeedback] = useState<{
+    type: "ok" | "err";
+    text: string;
+  } | null>(null);
+  const [contactBannerFeedback, setContactBannerFeedback] = useState<{
     type: "ok" | "err";
     text: string;
   } | null>(null);
@@ -213,6 +223,13 @@ export default function ParentPortalClient({ rawToken, initialData }: Props) {
       });
       return;
     }
+    if (signerPhone.replace(/\D/g, "").length < 7) {
+      setConsentFeedback({
+        type: "err",
+        text: "Вкажіть коректний номер телефону для зв'язку.",
+      });
+      return;
+    }
     if (selectedScopes.length === 0) {
       setConsentFeedback({
         type: "err",
@@ -222,11 +239,14 @@ export default function ParentPortalClient({ rawToken, initialData }: Props) {
     }
 
     startTransition(async () => {
+      const cleanName = signerName.trim();
+      const cleanPhone = signerPhone.trim();
       const res = await submitParentConsentsAction({
         rawToken,
         selectedScopes,
-        signerFullName: signerName.trim(),
+        signerFullName: cleanName,
         signerRelation,
+        signerPhone: cleanPhone,
         playerAssent,
       });
 
@@ -235,7 +255,7 @@ export default function ParentPortalClient({ rawToken, initialData }: Props) {
         return;
       }
 
-      // Оновлюємо локальний стан підписаних згод
+      // Оновлюємо локальний стан підписаних згод та контактів батьків
       const nextMissing = missingScopes.filter((s) => !selectedScopes.includes(s));
       const nextLatest = { ...data.consents.latestByScope };
       const nowIso = new Date().toISOString();
@@ -245,23 +265,84 @@ export default function ParentPortalClient({ rawToken, initialData }: Props) {
           scope: s,
           granted_at: nowIso,
           revoked_at: null,
-          evidence: { signed_by_name: signerName.trim() } as any,
+          evidence: { signed_by_name: cleanName } as any,
         };
       }
 
       setData((prev) => ({
         ...prev,
         needsOnboardingConsents: false,
+        emergencyContacts: {
+          ...prev.emergencyContacts,
+          primaryName: prev.emergencyContacts.primaryName || cleanName,
+          primaryPhone: prev.emergencyContacts.primaryPhone || cleanPhone,
+        },
         consents: {
           ...prev.consents,
           latestByScope: nextLatest,
           missingScopes: nextMissing,
         },
       }));
+      if (!ecPrimaryName.trim()) setEcPrimaryName(cleanName);
+      if (!ecPrimaryPhone.trim()) setEcPrimaryPhone(cleanPhone);
+      if (!isEditingEc || (!ecPrimaryName.trim() && !ecPrimaryPhone.trim())) {
+        setIsEditingEc(false);
+      }
       setShowOnboarding(false);
       setConsentFeedback({
         type: "ok",
         text: `Збережено дозволів: ${res.grantedCount}. Дякуємо!`,
+      });
+    });
+  };
+
+  const handleSubmitStandaloneContact = (e: React.FormEvent) => {
+    e.preventDefault();
+    setContactBannerFeedback(null);
+    const cleanName = signerName.trim();
+    const cleanPhone = signerPhone.trim();
+    if (!cleanName) {
+      setContactBannerFeedback({
+        type: "err",
+        text: "Вкажіть ваше ПІБ (законного представника).",
+      });
+      return;
+    }
+    if (cleanPhone.replace(/\D/g, "").length < 7) {
+      setContactBannerFeedback({
+        type: "err",
+        text: "Вкажіть коректний номер телефону для зв'язку.",
+      });
+      return;
+    }
+
+    startTransition(async () => {
+      const res = await submitParentContactProfileAction({
+        rawToken,
+        fullName: cleanName,
+        phone: cleanPhone,
+        relation: signerRelation,
+      });
+
+      if (res.error) {
+        setContactBannerFeedback({ type: "err", text: res.error });
+        return;
+      }
+
+      setData((prev) => ({
+        ...prev,
+        emergencyContacts: {
+          ...prev.emergencyContacts,
+          primaryName: res.fullName || cleanName,
+          primaryPhone: res.phone || cleanPhone,
+        },
+      }));
+      setEcPrimaryName(res.fullName || cleanName);
+      setEcPrimaryPhone(res.phone || cleanPhone);
+      setIsEditingEc(false);
+      setContactBannerFeedback({
+        type: "ok",
+        text: "Контактні дані батьків збережено в картці гравця!",
       });
     });
   };
@@ -593,6 +674,34 @@ export default function ParentPortalClient({ rawToken, initialData }: Props) {
           </div>
         ) : (
           <>
+        {/* БАНЕР ТЕСТОВОГО ДОСТУПУ (7 ДНІВ) */}
+        {data.subscription.status === "trialing" && (
+          <div className="rounded-2xl bg-indigo-500/15 border border-indigo-400/40 px-4 py-3 text-xs text-indigo-100 flex items-center justify-between gap-2 flex-wrap">
+            <div className="flex items-center gap-2 font-semibold">
+              <span>🧪</span>
+              <span>
+                Тестовий доступ активний до{" "}
+                {data.subscription.currentPeriodEnd
+                  ? new Date(data.subscription.currentPeriodEnd).toLocaleDateString("uk-UA")
+                  : "—"}
+              </span>
+            </div>
+            {data.subscription.currentPeriodEnd && (
+              <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-indigo-500/25 text-indigo-200 border border-indigo-400/30">
+                залишилось{" "}
+                {Math.max(
+                  0,
+                  Math.ceil(
+                    (new Date(data.subscription.currentPeriodEnd).getTime() - Date.now()) /
+                      86400000
+                  )
+                )}{" "}
+                дн.
+              </span>
+            )}
+          </div>
+        )}
+
         {/* БАНЕР ПЕРШОГО ВХОДУ / ЗАПИТ УСІХ ДОЗВОЛІВ */}
         {showOnboarding && missingScopes.length > 0 && (
           <section className="rounded-2xl bg-gradient-to-br from-sky-950/90 via-slate-900 to-slate-900 border border-sky-500/40 p-5 shadow-xl space-y-4">
@@ -689,6 +798,19 @@ export default function ParentPortalClient({ rawToken, initialData }: Props) {
                 </div>
                 <div>
                   <label className="block text-[11px] font-semibold text-slate-400 mb-1">
+                    Телефон для зв&apos;язку *
+                  </label>
+                  <input
+                    type="tel"
+                    required
+                    value={signerPhone}
+                    onChange={(e) => setSignerPhone(e.target.value)}
+                    placeholder="+380 (XX) XXX-XX-XX"
+                    className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-xs sm:text-sm text-white focus:outline-none focus:border-sky-500"
+                  />
+                </div>
+                <div className="sm:col-span-2">
+                  <label className="block text-[11px] font-semibold text-slate-400 mb-1">
                     Ким доводитесь гравцю
                   </label>
                   <select
@@ -702,6 +824,9 @@ export default function ParentPortalClient({ rawToken, initialData }: Props) {
                       </option>
                     ))}
                   </select>
+                  <p className="text-[11px] text-slate-400 mt-1.5">
+                    Ваші ПІБ і телефон збережуться у картці гравця для зв&apos;язку з лікарем клубу.
+                  </p>
                 </div>
               </div>
 
@@ -742,6 +867,74 @@ export default function ParentPortalClient({ rawToken, initialData }: Props) {
                   className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-xs sm:text-sm font-bold transition cursor-pointer"
                 >
                   {isPending ? "Збереження..." : "Підтвердити обрані дозволи"}
+                </button>
+              </div>
+            </form>
+          </section>
+        )}
+
+        {/* КАРТКА ЗАПОВНЕННЯ КОНТАКТУ БАТЬКІВ (якщо згоди вже підписані, а телефону ще немає) */}
+        {missingScopes.length === 0 && !data.emergencyContacts.primaryPhone && (
+          <section className="rounded-2xl bg-gradient-to-br from-sky-950/80 via-slate-900 to-slate-900 border border-sky-500/40 p-5 shadow-xl space-y-3">
+            <div>
+              <span className="inline-block px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-sky-500/20 text-sky-300 border border-sky-500/30 mb-1">
+                Контактні дані сім&apos;ї
+              </span>
+              <h2 className="text-sm sm:text-base font-black text-white">
+                Залиште ваші ПІБ та номер телефону для зв&apos;язку
+              </h2>
+              <p className="text-xs text-slate-300 mt-0.5">
+                Дані збережуться у картці гравця, щоб лікар та тренер могли швидко зв&apos;язатися з вами за потреби.
+              </p>
+            </div>
+            <form onSubmit={handleSubmitStandaloneContact} className="space-y-3">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                <input
+                  type="text"
+                  required
+                  value={signerName}
+                  onChange={(e) => setSignerName(e.target.value)}
+                  placeholder="ПІБ батька / матері *"
+                  className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-xs sm:text-sm text-white focus:outline-none focus:border-sky-500"
+                />
+                <input
+                  type="tel"
+                  required
+                  value={signerPhone}
+                  onChange={(e) => setSignerPhone(e.target.value)}
+                  placeholder="+380 (XX) XXX-XX-XX *"
+                  className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-xs sm:text-sm text-white focus:outline-none focus:border-sky-500"
+                />
+                <select
+                  value={signerRelation}
+                  onChange={(e) => setSignerRelation(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-xs sm:text-sm text-white focus:outline-none focus:border-sky-500"
+                >
+                  {Object.entries(GUARDIAN_RELATION_UA).map(([k, v]) => (
+                    <option key={k} value={k}>
+                      {v}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              {contactBannerFeedback && (
+                <div
+                  className={`p-2.5 rounded-xl text-xs font-semibold ${
+                    contactBannerFeedback.type === "ok"
+                      ? "bg-emerald-500/15 text-emerald-300 border border-emerald-500/30"
+                      : "bg-rose-500/15 text-rose-300 border border-rose-500/30"
+                  }`}
+                >
+                  {contactBannerFeedback.text}
+                </div>
+              )}
+              <div className="flex justify-end">
+                <button
+                  type="submit"
+                  disabled={isPending}
+                  className="px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 disabled:opacity-50 text-white text-xs font-bold transition cursor-pointer"
+                >
+                  {isPending ? "Збереження..." : "Зберегти контакт"}
                 </button>
               </div>
             </form>
@@ -2035,22 +2228,34 @@ export default function ParentPortalClient({ rawToken, initialData }: Props) {
                     <span>💳</span> Підписка на Паспорт здоров&apos;я
                   </h2>
                   <p className="text-xs text-slate-400 mt-0.5">
-                    {data.subscription.status === "comped"
+                    {data.subscription.status === "trialing"
+                      ? "Тестовий доступ · 7 днів (безкоштовно)"
+                      : data.subscription.status === "comped"
                       ? "Стипендіальний доступ від клубу"
                       : data.subscription.billingInterval === "year"
                       ? "Річний абонемент · 2 000 грн / рік"
                       : "Щомісячний план · 200 грн / міс"}
                   </p>
                 </div>
-                <span className="px-2.5 py-1 rounded-full text-[11px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">
-                  ✓ Активна
-                </span>
+                {data.subscription.status === "trialing" ? (
+                  <span className="px-2.5 py-1 rounded-full text-[11px] font-bold bg-indigo-500/20 text-indigo-300 border border-indigo-500/40">
+                    🧪 Тестовий доступ
+                  </span>
+                ) : (
+                  <span className="px-2.5 py-1 rounded-full text-[11px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">
+                    ✓ Активна
+                  </span>
+                )}
               </div>
 
               <div className="grid grid-cols-2 gap-2.5 text-xs">
                 <div className="p-2.5 rounded-xl bg-slate-950 border border-slate-800">
                   <div className="text-slate-500 text-[10px] uppercase font-bold">
-                    Оплачено до
+                    {data.subscription.status === "trialing"
+                      ? "Тестовий доступ до"
+                      : data.subscription.status === "comped"
+                      ? "Діє до"
+                      : "Оплачено до"}
                   </div>
                   <div className="text-white font-bold mt-0.5">
                     {data.subscription.currentPeriodEnd
@@ -2063,7 +2268,9 @@ export default function ParentPortalClient({ rawToken, initialData }: Props) {
                     Статус / Тариф
                   </div>
                   <div className="text-sky-300 font-bold mt-0.5">
-                    {data.subscription.status === "comped"
+                    {data.subscription.status === "trialing"
+                      ? "Тестовий період (0 грн)"
+                      : data.subscription.status === "comped"
                       ? "Квота клубу"
                       : `${data.subscription.amountUah} грн`}
                   </div>

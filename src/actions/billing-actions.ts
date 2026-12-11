@@ -459,6 +459,7 @@ export async function getTeamSubscriptionsAction(params?: {
         totalPlayers: 0,
         activePaidCount: 0,
         compedCount: 0,
+        trialCount: 0,
         unpaidCount: 0,
         totalMonthlyRevenueUah: 0,
         collectionRatePercent: 0,
@@ -515,6 +516,7 @@ export async function getTeamSubscriptionsAction(params?: {
         totalPlayers: 0,
         activePaidCount: 0,
         compedCount: 0,
+        trialCount: 0,
         unpaidCount: 0,
         totalMonthlyRevenueUah: 0,
         collectionRatePercent: 0,
@@ -540,6 +542,7 @@ export async function getTeamSubscriptionsAction(params?: {
 
   let activePaidCount = 0;
   let compedCount = 0;
+  let trialCount = 0;
   let unpaidCount = 0;
   let totalMonthlyRevenueUah = 0;
 
@@ -563,6 +566,8 @@ export async function getTeamSubscriptionsAction(params?: {
         totalMonthlyRevenueUah += sub?.billing_interval === "year" ? Math.round(2000 / 12) : 200;
       } else if (status === "comped") {
         compedCount++;
+      } else if (status === "trialing") {
+        trialCount++;
       }
     } else {
       unpaidCount++;
@@ -592,7 +597,9 @@ export async function getTeamSubscriptionsAction(params?: {
 
   const totalPlayers = players.length;
   const collectionRatePercent =
-    totalPlayers > 0 ? Math.round(((activePaidCount + compedCount) / totalPlayers) * 100) : 0;
+    totalPlayers > 0
+      ? Math.round(((activePaidCount + compedCount + trialCount) / totalPlayers) * 100)
+      : 0;
 
   const monobankJarUrl = isCoachUser
     ? ""
@@ -622,6 +629,7 @@ export async function getTeamSubscriptionsAction(params?: {
       totalPlayers,
       activePaidCount,
       compedCount,
+      trialCount,
       unpaidCount,
       totalMonthlyRevenueUah: isCoachUser ? 0 : totalMonthlyRevenueUah,
       collectionRatePercent,

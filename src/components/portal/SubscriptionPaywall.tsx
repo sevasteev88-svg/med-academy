@@ -65,7 +65,9 @@ export default function SubscriptionPaywall({
         <div className="flex items-center gap-2.5">
           <span className="w-3 h-3 rounded-full bg-amber-400 animate-pulse" />
           <span className="text-xs font-bold uppercase tracking-wider text-amber-400">
-            Очікує оплати підписки
+            {subscription?.status === "trialing"
+              ? "Тестовий період завершено"
+              : "Очікує оплати підписки"}
           </span>
         </div>
         <span className="text-xs font-semibold px-2.5 py-1 rounded-full bg-slate-800 text-slate-300">
@@ -79,8 +81,9 @@ export default function SubscriptionPaywall({
           Паспорт здоров&apos;я: {playerName}
         </h2>
         <p className="text-xs sm:text-sm text-slate-400 leading-relaxed">
-          Щоб відновити доступ до щоденного моніторингу готовності, анкет самопочуття та
-          рекомендацій медичного штабу, поновіть підписку.
+          {subscription?.status === "trialing"
+            ? "7-денний тестовий період завершено. Щоб продовжити доступ до щоденного моніторингу готовності, анкет самопочуття та рекомендацій медичного штабу, оформіть підписку."
+            : "Щоб відновити доступ до щоденного моніторингу готовності, анкет самопочуття та рекомендацій медичного штабу, поновіть підписку."}
         </p>
       </div>
 
