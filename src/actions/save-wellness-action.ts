@@ -58,8 +58,7 @@ export async function saveWellnessSurveyAction(input: SaveWellnessInput) {
     .upsert({ ...payload, club_id: auth.user.clubId }, { onConflict: "player_id, date" } as any);
 
   // 1b. Також зберігаємо в нову таблицю wellness_entries (Етап 8.1)
-  const wellnessEntryPayload = {
-    id: payload.id,
+  const wellnessEntryDbPayload = {
     club_id: auth.user.clubId,
     player_id: input.playerId,
     date: input.date,
@@ -76,11 +75,15 @@ export async function saveWellnessSurveyAction(input: SaveWellnessInput) {
     submitted_at: payload.created_at,
     source: "staff",
   };
+  const wellnessEntryPayload = {
+    id: payload.id,
+    ...wellnessEntryDbPayload,
+  };
 
   try {
     await supabase
       .from("wellness_entries")
-      .upsert(wellnessEntryPayload as any, { onConflict: "player_id, date" });
+      .upsert(wellnessEntryDbPayload as any, { onConflict: "player_id,date" });
   } catch {}
 
   // 2. Якщо таблиці wellness_surveys немає або виникла помилка схеми —

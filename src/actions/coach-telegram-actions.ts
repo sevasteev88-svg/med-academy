@@ -261,6 +261,7 @@ export async function sendCoachMorningDigestAction(params: {
   coachUserId: string;
   targetDate?: string;
   clubId?: string;
+  teamId?: string;
 }) {
   const auth = await assertAuth();
   if ("error" in auth) {
@@ -281,5 +282,6 @@ export async function sendCoachMorningDigestAction(params: {
     coachUserId: params.coachUserId,
     targetDate: params.targetDate,
     clubId: currentUser.clubId,
+    teamId: params.teamId,
   });
 }

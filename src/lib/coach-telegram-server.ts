@@ -2,6 +2,11 @@ import { createAdminClient } from "@/utils/supabase/admin";
 import { getClubTelegramConfig } from "@/lib/club-telegram";
 import { getClubDate, getClubTimezone } from "@/lib/club-timezone";
 import { memoryCoachSessions } from "@/lib/coach-telegram-state";
+import {
+  buildCoachMorningDigest,
+  mergeCoachDigestWellnessEntry,
+  type DigestWellnessRecord,
+} from "@/lib/coach-telegram-digest";
 import type { CoachTelegramSessionDraft } from "@/types/telegram";
 import type { RpeScore } from "@/types/workload";
 
@@ -14,6 +19,7 @@ export async function sendCoachMorningDigestInternal(params: {
   chatId?: string;
   targetDate?: string;
   clubId?: string;
+  teamId?: string;
 }) {
   const supabase = createAdminClient();
 
@@ -81,6 +87,23 @@ export async function sendCoachMorningDigestInternal(params: {
       return { success: false, error: "Тренеру не призначено жодної команди." };
     }
 
+    if (params.teamId) {
+      const matched = assignedTeams.filter((t) => t.id === params.teamId);
+      if (matched.length > 0) {
+        assignedTeams = matched;
+      } else if (coachClubMember.role === "doctor" || coachClubMember.role === "admin") {
+        const { data: specificTeam } = await supabase
+          .from("teams")
+          .select("id, name")
+          .eq("id", params.teamId)
+          .eq("club_id", clubId)
+          .maybeSingle();
+        if (specificTeam) {
+          assignedTeams = [{ id: specificTeam.id, name: specificTeam.name }];
+        }
+      }
+    }
+
     const { botToken } = await getClubTelegramConfig(clubId);
     if (!botToken) {
       return { success: false, error: "TELEGRAM_BOT_TOKEN не налаштовано" };
@@ -121,122 +144,71 @@ export async function sendCoachMorningDigestInternal(params: {
           .maybeSingle(),
       ]);
 
-      const wellnessMap = new Map<string, any>();
-      (weRes.data || []).forEach((w: any) => wellnessMap.set(w.player_id, w));
+      const wellnessMap = new Map<string, DigestWellnessRecord>();
+      (weRes.data || []).forEach((w: any) => {
+        wellnessMap.set(
+          w.player_id,
+          mergeCoachDigestWellnessEntry(wellnessMap.get(w.player_id), w)
+        );
+      });
 
       for (const s of wsRes.data || []) {
-        if (!wellnessMap.has(s.player_id)) {
-          let extra: any = {};
-          if (s.notes && typeof s.notes === "string" && s.notes.startsWith("{")) {
-            try {
-              extra = JSON.parse(s.notes);
-            } catch {}
-          }
-          wellnessMap.set(s.player_id, {
-            player_id: s.player_id,
-            date: s.date,
-            sleep_quality: s.sleep_quality,
-            fatigue: s.fatigue_level,
-            soreness: s.muscle_soreness,
-            stress: s.stress_level,
-            sleep_hours: extra.sleep_hours ?? null,
-            pain: Boolean(extra.pain),
-            pain_vas: extra.pain_vas ?? null,
-            illness: Boolean(extra.illness),
-            comment: extra.comment || (s.notes?.startsWith("{") ? null : s.notes),
-          });
+        let extra: any = {};
+        if (s.notes && typeof s.notes === "string" && s.notes.startsWith("{")) {
+          try {
+            extra = JSON.parse(s.notes);
+          } catch {}
         }
+        const surveyEntry: DigestWellnessRecord = {
+          player_id: s.player_id,
+          date: s.date,
+          sleep_quality: s.sleep_quality,
+          fatigue: s.fatigue_level,
+          soreness: s.muscle_soreness,
+          stress: s.stress_level,
+          sleep_hours: extra.sleep_hours ?? null,
+          pain: Boolean(extra.pain),
+          pain_vas: extra.pain_vas ?? null,
+          pain_locations:
+            extra.pain_locations || (s.soreness_location ? [s.soreness_location] : []),
+          pain_symptoms: extra.pain_symptoms || extra.painSymptoms || [],
+          pain_comment: extra.pain_comment || extra.painComment || null,
+          illness: Boolean(extra.illness),
+          body_temperature: extra.body_temperature ?? extra.temperature ?? null,
+          illness_symptoms: extra.illness_symptoms || extra.illnessSymptoms || [],
+          illness_comment: extra.illness_comment || extra.illnessComment || null,
+          comment: extra.comment || (s.notes?.startsWith("{") ? null : s.notes),
+          source: extra.source || null,
+          filled_by: s.filled_by || extra.filled_by || null,
+        };
+        wellnessMap.set(
+          s.player_id,
+          mergeCoachDigestWellnessEntry(wellnessMap.get(s.player_id), surveyEntry)
+        );
       }
 
-      const storedMap = ((teamClubRes.data as any)?.settings?.wellness_entries_store || {}) as Record<string, any>;
+      const clubSettings = ((teamClubRes.data as any)?.settings || {}) as Record<string, any>;
+      const storedMap = (clubSettings.wellness_entries_store || {}) as Record<string, any>;
       for (const entry of Object.values(storedMap)) {
         if (
           entry?.date === dateStr &&
           entry?.player_id &&
-          playerIds.includes(entry.player_id) &&
-          !wellnessMap.has(entry.player_id)
+          playerIds.includes(entry.player_id)
         ) {
-          wellnessMap.set(entry.player_id, entry);
+          wellnessMap.set(
+            entry.player_id,
+            mergeCoachDigestWellnessEntry(wellnessMap.get(entry.player_id), entry)
+          );
         }
       }
 
-      const redGroup: { name: string; note: string }[] = [];
-      const yellowGroup: { name: string; note: string }[] = [];
-      const greenGroup: string[] = [];
-      const pendingGroup: string[] = [];
-
-      for (const p of teamPlayers) {
-        const pName = `${p.last_name} ${p.first_name ? p.first_name[0] + "." : ""}`.trim();
-        const w = wellnessMap.get(p.id);
-
-        if (!w) {
-          pendingGroup.push(pName);
-          continue;
-        }
-
-        const painVas = Number(w.pain_vas ?? w.soreness_score ?? w.pain_score ?? 0);
-        const hasPain = Boolean(w.pain) || painVas > 0;
-        const isIll = Boolean(w.illness);
-        const sleepHours = w.sleep_hours != null ? Number(w.sleep_hours) : null;
-        const fatigue = w.fatigue != null ? Number(w.fatigue) : null;
-        const soreness = w.soreness != null ? Number(w.soreness) : null;
-        const sleepQuality = w.sleep_quality != null ? Number(w.sleep_quality) : null;
-
-        if ((hasPain && painVas >= 5) || isIll || (sleepHours !== null && sleepHours <= 5) || w.has_injury_alert) {
-          const reasons: string[] = [];
-          if (hasPain && painVas >= 5) reasons.push(`біль ВАШ ${painVas}/10`);
-          if (isIll) reasons.push("нездужання");
-          if (sleepHours !== null && sleepHours <= 5) reasons.push(`сон ${sleepHours} год`);
-          redGroup.push({
-            name: pName,
-            note: reasons.length > 0 ? reasons.join(", ") : "потребує уваги лікаря",
-          });
-        } else if (
-          (hasPain && painVas >= 3) ||
-          (fatigue !== null && fatigue <= 2) ||
-          (soreness !== null && soreness <= 2) ||
-          (sleepQuality !== null && sleepQuality <= 2)
-        ) {
-          const notes: string[] = [];
-          if (hasPain && painVas >= 3) notes.push(`біль ${painVas}/10`);
-          if (fatigue !== null && fatigue <= 2) notes.push("підвищена втома");
-          if (soreness !== null && soreness <= 2) notes.push("крепатура");
-          yellowGroup.push({
-            name: pName,
-            note: notes.length > 0 ? notes.join(", ") : "легкий дискомфорт",
-          });
-        } else {
-          greenGroup.push(pName);
-        }
-      }
-
-      let message = `📋 *Ранковий стан команди: ${team.name}*\n`;
-      message += `📅 Дата: *${dateStr}*\n\n`;
-
-      if (redGroup.length > 0) {
-        message += `🔴 *ОБМЕЖЕННЯ / РИЗИК ТРАВМИ (${redGroup.length}):*\n`;
-        redGroup.forEach((item) => {
-          message += `• *${item.name}* — ${item.note}\n`;
-        });
-        message += `_Рекомендація: консультація лікаря або індивідуальна робота._\n\n`;
-      } else {
-        message += `🔴 *Обмеження / біль:* немає 🎉\n\n`;
-      }
-
-      if (yellowGroup.length > 0) {
-        message += `🟡 *Підвищена втома (${yellowGroup.length}):*\n`;
-        yellowGroup.forEach((item) => {
-          message += `• *${item.name}* (${item.note})\n`;
-        });
-        message += `\n`;
-      }
-
-      message += `🟢 *Готові до повного навантаження:* ${greenGroup.length} із ${teamPlayers.length}\n`;
-
-      if (pendingGroup.length > 0) {
-        message += `⚪ *Ще не заповнили анкету (${pendingGroup.length}):*\n`;
-        message += `_${pendingGroup.slice(0, 8).join(", ")}${pendingGroup.length > 8 ? ` та ще ${pendingGroup.length - 8}` : ""}_\n`;
-      }
+      const { htmlMessage, pendingGroup } = buildCoachMorningDigest({
+        teamName: team.name,
+        dateStr,
+        players: teamPlayers,
+        wellnessMap,
+        clubSettings,
+      });
 
       const inlineKeyboard: any[][] = [
         [
@@ -260,8 +232,8 @@ export async function sendCoachMorningDigestInternal(params: {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           chat_id: chatId,
-          text: message,
-          parse_mode: "Markdown",
+          text: htmlMessage,
+          parse_mode: "HTML",
           reply_markup: { inline_keyboard: inlineKeyboard },
         }),
         signal: AbortSignal.timeout(15000),

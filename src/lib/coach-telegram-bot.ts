@@ -437,10 +437,12 @@ export async function processCoachCallbackQuery(
   }
 
   if (data === "coach_action_digest" || data.startsWith("coach_refresh_digest")) {
+    const targetTeamId = data.includes(":") ? data.split(":")[1] || undefined : undefined;
     await sendCoachMorningDigestAction({
       coachUserId,
       chatId,
       clubId,
+      teamId: targetTeamId,
     });
     return;
   }

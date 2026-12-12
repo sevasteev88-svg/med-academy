@@ -53,6 +53,8 @@ export async function processTelegramWebhookUpdate(
           .eq("club_id", scopedClubId)
           .eq("telegram_chat_id", cbChatId)
           .eq("status", "active")
+          .order("created_at", { ascending: false })
+          .limit(1)
           .maybeSingle();
         if (data) coachBinding = data as CoachTelegramBinding;
       } catch {}
@@ -79,7 +81,8 @@ export async function processTelegramWebhookUpdate(
               club_id: scopedClubId,
               telegram_chat_id: cbChatId,
               status: "active",
-            } as any)
+            } as any),
+          scopedClubId
         );
         return { success: true };
       }
@@ -441,6 +444,8 @@ export async function processTelegramWebhookUpdate(
         .eq("club_id", scopedClubId)
         .eq("telegram_chat_id", chatId)
         .eq("status", "active")
+        .order("created_at", { ascending: false })
+        .limit(1)
         .maybeSingle();
       if (data) coachBinding = data as CoachTelegramBinding;
     } catch {}
@@ -459,7 +464,7 @@ export async function processTelegramWebhookUpdate(
     }
 
     if (coachBinding) {
-      await processCoachTextMessage(message, coachBinding);
+      await processCoachTextMessage(message, coachBinding, scopedClubId);
       return { success: true };
     }
 

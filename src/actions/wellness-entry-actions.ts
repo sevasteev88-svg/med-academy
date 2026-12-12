@@ -258,23 +258,43 @@ export async function submitWellnessEntryAction(input: SubmitWellnessEntryInput)
     source: input.source || "player",
   };
 
-  // 4. Upsert у таблицю wellness_entries
+  // 4. Upsert у таблицю wellness_entries (лише валідні колонки таблиці без не-UUID id та зайвих полів)
   let isSavedInDb = false;
   try {
+    const dbSource: "player" | "kiosk" | "staff" =
+      entryPayload.source === "kiosk" || entryPayload.source === "staff"
+        ? entryPayload.source
+        : "player";
+    const dbWellnessEntryRow = {
+      club_id: clubId,
+      player_id: input.playerId,
+      date: targetDate,
+      sleep_quality: entryPayload.sleep_quality,
+      fatigue: entryPayload.fatigue,
+      soreness: entryPayload.soreness,
+      stress: entryPayload.stress,
+      sleep_hours: entryPayload.sleep_hours,
+      pain: entryPayload.pain,
+      pain_vas: entryPayload.pain_vas,
+      pain_locations: entryPayload.pain_locations || [],
+      illness: entryPayload.illness,
+      comment: entryPayload.comment,
+      submitted_at: entryPayload.submitted_at,
+      source: dbSource,
+    };
+
     const { error: upsertErr } = await supabase
       .from("wellness_entries")
-      .upsert(
-        {
-          ...entryPayload,
-          pain_locations: entryPayload.pain_locations || [],
-        } as any,
-        { onConflict: "player_id, date" }
-      );
+      .upsert(dbWellnessEntryRow as any, { onConflict: "player_id,date" });
 
     if (!upsertErr) {
       isSavedInDb = true;
+    } else {
+      console.error("[wellness_entries] upsert failed:", upsertErr.message);
     }
-  } catch {}
+  } catch (err: any) {
+    console.error("[wellness_entries] upsert error:", err?.message || err);
+  }
 
   // 4b. Завжди зберігаємо в wellness_surveys (існуюча таблиця у БД Supabase)
   try {
@@ -547,7 +567,35 @@ export async function getWellnessEntriesForDashboardAction(
     }
   }
 
-  let rawEntries: WellnessEntry[] = [];
+  const entriesByPlayer = new Map<string, WellnessEntry>();
+  const mergeDashboardEntry = (incoming: WellnessEntry) => {
+    const existing = entriesByPlayer.get(incoming.player_id);
+    if (!existing) {
+      entriesByPlayer.set(incoming.player_id, incoming);
+      return;
+    }
+    entriesByPlayer.set(incoming.player_id, {
+      ...existing,
+      pain_locations:
+        existing.pain_locations && existing.pain_locations.length > 0
+          ? existing.pain_locations
+          : incoming.pain_locations || [],
+      pain_symptoms:
+        existing.pain_symptoms && existing.pain_symptoms.length > 0
+          ? existing.pain_symptoms
+          : incoming.pain_symptoms || [],
+      pain_comment: existing.pain_comment || incoming.pain_comment || null,
+      body_temperature: existing.body_temperature ?? incoming.body_temperature ?? null,
+      illness_symptoms:
+        existing.illness_symptoms && existing.illness_symptoms.length > 0
+          ? existing.illness_symptoms
+          : incoming.illness_symptoms || [],
+      illness_comment: existing.illness_comment || incoming.illness_comment || null,
+      comment: existing.comment || incoming.comment || null,
+      doctor_recommendation:
+        existing.doctor_recommendation || incoming.doctor_recommendation || null,
+    });
+  };
 
   // Спершу читаємо з таблиці wellness_entries
   try {
@@ -563,51 +611,51 @@ export async function getWellnessEntriesForDashboardAction(
 
     const { data, error } = await q;
     if (!error && data) {
-      rawEntries = data as WellnessEntry[];
+      for (const row of data as WellnessEntry[]) {
+        mergeDashboardEntry(row);
+      }
     }
   } catch {}
 
-  // Якщо таблиця ще не заповнена, пробуємо wellness_surveys у Supabase
-  if (rawEntries.length === 0) {
-    try {
-      let wsQ = supabase
-        .from("wellness_surveys")
-        .select("*")
-        .eq("club_id", clubId)
-        .eq("date", targetDate);
+  // Завжди доповнюємо з wellness_surveys у Supabase (для записів і розширених полів із notes)
+  try {
+    let wsQ = supabase
+      .from("wellness_surveys")
+      .select("*")
+      .eq("club_id", clubId)
+      .eq("date", targetDate);
 
-      if (allowedPlayerIds) {
-        wsQ = wsQ.in("player_id", Array.from(allowedPlayerIds));
+    if (allowedPlayerIds) {
+      wsQ = wsQ.in("player_id", Array.from(allowedPlayerIds));
+    }
+
+    const { data: wsData } = await wsQ;
+
+    if (wsData && wsData.length > 0) {
+      for (const s of wsData) {
+        mergeDashboardEntry(mapWellnessSurveyRow(s, clubId));
       }
+    }
+  } catch {}
 
-      const { data: wsData } = await wsQ;
+  // Також доповнюємо з clubs.settings.wellness_entries_store
+  try {
+    const { data: club } = await supabase
+      .from("clubs")
+      .select("settings")
+      .eq("id", clubId)
+      .maybeSingle();
 
-      if (wsData && wsData.length > 0) {
-        for (const s of wsData) {
-          rawEntries.push(mapWellnessSurveyRow(s, clubId));
-        }
+    const store = (club as any)?.settings?.wellness_entries_store || {};
+    for (const entry of Object.values(store)) {
+      const e = entry as WellnessEntry;
+      if (e.date === targetDate) {
+        mergeDashboardEntry(e);
       }
-    } catch {}
-  }
+    }
+  } catch {}
 
-  // Також перевіряємо clubs.settings.wellness_entries_store
-  if (rawEntries.length === 0) {
-    try {
-      const { data: club } = await supabase
-        .from("clubs")
-        .select("settings")
-        .eq("id", clubId)
-        .maybeSingle();
-
-      const store = (club as any)?.settings?.wellness_entries_store || {};
-      for (const entry of Object.values(store)) {
-        const e = entry as WellnessEntry;
-        if (e.date === targetDate) {
-          rawEntries.push(e);
-        }
-      }
-    } catch {}
-  }
+  let rawEntries: WellnessEntry[] = Array.from(entriesByPlayer.values());
 
   // Якщо даних немає, беремо з injury_logs
   if (rawEntries.length === 0) {

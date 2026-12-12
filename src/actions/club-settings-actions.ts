@@ -326,6 +326,46 @@ export async function saveComprehensiveClubSettingsAction(input: {
 
     if (updateErr) return { error: updateErr.message };
 
+    // Автоматична синхронізація webhook для клубного Telegram-бота при оновленні токена
+    if (input.newTelegramToken && input.newTelegramToken.trim().length > 0) {
+      try {
+        const rawAppUrl = (
+          process.env.NEXT_PUBLIC_APP_URL ||
+          (process.env.VERCEL_PROJECT_PRODUCTION_URL
+            ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`
+            : "") ||
+          (process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : "")
+        )
+          .trim()
+          .replace(/\/+$/, "");
+        const isLocal =
+          rawAppUrl.includes("localhost") || rawAppUrl.includes("127.0.0.1");
+        const clubWebhookSecret = currentTelegram.encrypted_webhook_secret
+          ? decryptServerSecret(currentTelegram.encrypted_webhook_secret)
+          : "";
+        const webhookSecret =
+          clubWebhookSecret || process.env.TELEGRAM_WEBHOOK_SECRET || "";
+
+        if (rawAppUrl.startsWith("https://") && !isLocal && webhookSecret) {
+          await fetch(
+            `https://api.telegram.org/bot${input.newTelegramToken.trim()}/setWebhook`,
+            {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                url: `${rawAppUrl}/api/telegram/webhook/${targetClubId}`,
+                secret_token: webhookSecret,
+                allowed_updates: ["message", "callback_query"],
+              }),
+              signal: AbortSignal.timeout(10000),
+            }
+          );
+        }
+      } catch {
+        // Best-effort sync; не блокуємо збереження налаштувань клубу
+      }
+    }
+
     revalidatePath("/admin/club-settings");
     revalidatePath("/");
     revalidatePath("/reports/matchday");
