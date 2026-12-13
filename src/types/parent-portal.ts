@@ -1,4 +1,8 @@
 import type { Consent, ConsentDocument, ConsentScope } from "./database";
+import type {
+  TrainingRsvpRecord,
+  UpcomingTrainingTarget,
+} from "./training-rsvp";
 import type { AvailabilityStatus } from "@/lib/availability-rules";
 import type { GrowthPhase } from "@/lib/phv-calculator";
 import type { SubscriptionStatus } from "./billing";
@@ -195,8 +199,12 @@ export interface ParentPortalData {
       date: string;
       sessionType: string;
       title: string;
+      matchdayLabel?: string | null;
+      minutes?: number | null;
     }>;
     todayAttendanceStatus: "attending" | "absent" | null;
+    nextTrainingTarget?: UpcomingTrainingTarget;
+    nextTrainingRsvp?: TrainingRsvpRecord | null;
   };
   nutritionAndHydration: {
     weightKg: number | null;

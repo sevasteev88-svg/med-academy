@@ -56,6 +56,14 @@ import {
   hashParentTelegramToken,
   TELEGRAM_TOKEN_EXPIRATION_SECONDS,
 } from "@/lib/telegram-auth";
+import {
+  getPlayerNextTrainingAndRsvp,
+  upsertTrainingRsvp,
+} from "@/lib/training-rsvp-server";
+import type {
+  RsvpAbsenceReasonId,
+  TrainingRsvpRecord,
+} from "@/types/training-rsvp";
 
 function hashToken(raw: string): string {
   return crypto.createHash("sha256").update(raw.trim()).digest("hex");
@@ -603,54 +611,32 @@ export async function getParentPortalDataAction(
     }))
     .reverse();
 
-  // Найближчі тренування / матчі команди
-  let upcomingSessions: ParentPortalData["schedule"]["upcomingSessions"] = [];
-  if (player.team_id) {
-    const { data: sessionsRows } = await admin
-      .from("workload_sessions")
-      .select("id, date, session_type, notes")
-      .eq("team_id", player.team_id)
-      .gte("date", today)
-      .order("date", { ascending: true })
-      .limit(10);
+  // Найближчі тренування / матчі команди (з плану мікроциклу тренера або workload_sessions) та RSVP на найближче заняття
+  const rsvpContext = await getPlayerNextTrainingAndRsvp({
+    clubId: tokenRow.club_id,
+    playerId: tokenRow.player_id,
+    teamId: player.team_id || null,
+    today,
+  });
+  const upcomingSessions = rsvpContext.upcomingSessions;
 
-    const seenKeys = new Set<string>();
-    for (const s of sessionsRows || []) {
-      const key = `${s.date}_${s.session_type || "training"}`;
-      if (seenKeys.has(key)) continue;
-      seenKeys.add(key);
-      const sType = String(s.session_type || "training");
-      upcomingSessions.push({
-        id: s.id,
-        date: s.date,
-        sessionType: sType,
-        title:
-          sType === "match"
-            ? "Матч команди"
-            : sType === "recovery"
-            ? "Відновлювальне заняття"
-            : "Командне тренування",
-      });
-      if (upcomingSessions.length >= 5) break;
-    }
-  }
-
-  // Сьогоднішня відмітка присутності з повідомлень батьків
+  // Сьогоднішня / актуальна відмітка присутності (пріоритет у training_rsvps, fallback на старі повідомлення)
   const todayMsgs = (messagesRes.data || []).filter((m: any) =>
     String(m.created_at || "").startsWith(today)
   );
-  let todayAttendanceStatus: "attending" | "absent" | null = null;
+  let legacyAttendanceStatus: "attending" | "absent" | null = null;
   for (const m of todayMsgs) {
     const txt = String((m as any).message || "");
     if (txt.includes("[ВІДМІТКА: БУДЕ]")) {
-      todayAttendanceStatus = "attending";
+      legacyAttendanceStatus = "attending";
       break;
     }
     if ((m as any).category === "absence" || txt.includes("[ВІДМІТКА: НЕ БУДЕ]")) {
-      todayAttendanceStatus = "absent";
+      legacyAttendanceStatus = "absent";
       break;
     }
   }
+  const todayAttendanceStatus = rsvpContext.currentRsvp?.status ?? legacyAttendanceStatus;
 
   // Персональна норма гідратації та нутрієнти
   const rawWeight = latestAnamnesisRow?.initial_weight;
@@ -792,6 +778,8 @@ export async function getParentPortalDataAction(
       schedule: {
         upcomingSessions,
         todayAttendanceStatus,
+        nextTrainingTarget: rsvpContext.target,
+        nextTrainingRsvp: rsvpContext.currentRsvp,
       },
       nutritionAndHydration: {
         weightKg,
@@ -1852,32 +1840,80 @@ export async function submitParentEmergencyContactsAction(input: {
 }
 
 /**
- * Швидка відмітка батьків «Буде / Не буде на тренуванні» в 1 клік.
+ * Швидка відмітка батьків «Буде / Не буде на тренуванні».
+ * - «Буде» зберігається в training_rsvps лише для тренера (без спаму лікарю в Telegram).
+ * - «Не буде» вимагає причину зі списку та надсилає сповіщення тренеру і лікарю в Telegram.
  */
 export async function submitParentAttendanceAction(input: {
   rawToken: string;
   status: "attending" | "absent";
+  date?: string;
+  absenceReason?: RsvpAbsenceReasonId;
   note?: string;
 }): Promise<{
   success?: boolean;
+  rsvp?: TrainingRsvpRecord;
   record?: ParentMessageRecord;
   error?: string;
 }> {
-  const category: ParentMessageCategory =
-    input.status === "absent" ? "absence" : "question";
-  const prefix =
-    input.status === "absent"
-      ? "[ВІДМІТКА: НЕ БУДЕ] Дитина пропустить сьогоднішнє тренування."
-      : "[ВІДМІТКА: БУДЕ] Дитина буде на сьогоднішньому тренуванні.";
-  const fullMessage = input.note?.trim()
-    ? `${prefix} Причина/деталі: ${input.note.trim()}`
-    : prefix;
+  if (!input.rawToken || input.rawToken.trim().length < 16) {
+    return { error: "Недійсне посилання сімейного доступу." };
+  }
 
-  return submitParentMessageAction({
-    rawToken: input.rawToken,
-    category,
-    message: fullMessage,
+  const admin = createAdminClient();
+  const tokenHash = hashToken(input.rawToken);
+
+  const { data: tokenRow } = await admin
+    .from("parent_portal_tokens")
+    .select("id, club_id, player_id, is_active")
+    .eq("token_hash", tokenHash)
+    .maybeSingle();
+
+  if (!tokenRow || !tokenRow.is_active) {
+    return { error: "Посилання сімейного доступу недійсне або відкликане." };
+  }
+
+  const { data: player } = await admin
+    .from("players")
+    .select("team_id")
+    .eq("id", tokenRow.player_id)
+    .maybeSingle();
+
+  const timezone = await getClubTimezone(tokenRow.club_id);
+  const today = getClubDate(timezone);
+
+  let targetDate = input.date && /^\d{4}-\d{2}-\d{2}$/.test(input.date) ? input.date : "";
+  if (!targetDate) {
+    const rsvpContext = await getPlayerNextTrainingAndRsvp({
+      clubId: tokenRow.club_id,
+      playerId: tokenRow.player_id,
+      teamId: (player as any)?.team_id || null,
+      today,
+    });
+    targetDate = rsvpContext.target.date || today;
+  }
+
+  const res = await upsertTrainingRsvp({
+    clubId: tokenRow.club_id,
+    playerId: tokenRow.player_id,
+    teamId: (player as any)?.team_id || null,
+    date: targetDate,
+    status: input.status,
+    absenceReason: input.absenceReason ?? null,
+    note: input.note ?? null,
+    submittedBy: "parent",
+    tokenId: tokenRow.id,
   });
+
+  if (res.error) {
+    return { error: res.error };
+  }
+
+  return {
+    success: true,
+    rsvp: res.rsvp,
+    record: res.messageRecord,
+  };
 }
 
 /**

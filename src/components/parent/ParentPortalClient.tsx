@@ -29,6 +29,8 @@ import type { ConsentScope } from "@/types/database";
 import ParentWellnessQuiz from "./ParentWellnessQuiz";
 import SubscriptionPaywall from "@/components/portal/SubscriptionPaywall";
 import PwaInstallPromptModal from "@/components/portal/PwaInstallPromptModal";
+import TrainingRsvpCard from "@/components/shared/TrainingRsvpCard";
+import { formatRsvpDateUk } from "@/types/training-rsvp";
 
 type Props = {
   rawToken: string;
@@ -153,16 +155,6 @@ export default function ParentPortalClient({ rawToken, initialData }: Props) {
     initialData.emergencyContacts.familyDoctorPhone
   );
   const [ecFeedback, setEcFeedback] = useState<{
-    type: "ok" | "err";
-    text: string;
-  } | null>(null);
-
-  // Стан присутності на тренуванні (1 клік)
-  const [attendanceStatus, setAttendanceStatus] = useState<
-    "attending" | "absent" | null
-  >(initialData.schedule.todayAttendanceStatus);
-  const [attendanceNote, setAttendanceNote] = useState<string>("");
-  const [attendanceFeedback, setAttendanceFeedback] = useState<{
     type: "ok" | "err";
     text: string;
   } | null>(null);
@@ -511,33 +503,6 @@ export default function ParentPortalClient({ rawToken, initialData }: Props) {
       setEcFeedback({
         type: "ok",
         text: "Екстрені контакти збережено.",
-      });
-    });
-  };
-
-  const handleAttendanceClick = (status: "attending" | "absent") => {
-    setAttendanceFeedback(null);
-    startTransition(async () => {
-      const res = await submitParentAttendanceAction({
-        rawToken,
-        status,
-        note: attendanceNote,
-      });
-      if (res.error) {
-        setAttendanceFeedback({ type: "err", text: res.error });
-        return;
-      }
-      setAttendanceStatus(status);
-      if (res.record) {
-        setMessages((prev) => [res.record!, ...prev]);
-      }
-      setAttendanceNote("");
-      setAttendanceFeedback({
-        type: "ok",
-        text:
-          status === "attending"
-            ? "Повідомлено: дитина буде на тренуванні."
-            : "Повідомлено тренера та лікаря: дитина сьогодні пропустить тренування.",
       });
     });
   };
@@ -1979,64 +1944,33 @@ export default function ParentPortalClient({ rawToken, initialData }: Props) {
         {/* ВКЛАДКА 2: ГРАФІК І ПОБУТ */}
         {activeTab === "schedule" && (
           <div className="space-y-4">
-            {/* Відмітка присутності в 1 клік */}
-            <section className="rounded-2xl bg-slate-900 border border-slate-800 p-5 space-y-3">
-              <div>
-                <h2 className="text-sm font-black text-white flex items-center gap-1.5">
-                  <span>✅</span> Присутність на сьогоднішньому тренуванні
-                </h2>
-                <p className="text-xs text-slate-400 mt-0.5">
-                  Повідомте тренера та лікаря в 1 клік, чи буде {data.player.firstName} на занятті.
-                </p>
-              </div>
-
-              <div className="grid grid-cols-2 gap-2.5">
-                <button
-                  type="button"
-                  disabled={isPending}
-                  onClick={() => handleAttendanceClick("attending")}
-                  className={`p-3 rounded-xl border text-xs font-bold transition cursor-pointer flex items-center justify-center gap-1.5 ${
-                    attendanceStatus === "attending"
-                      ? "bg-emerald-500/20 border-emerald-500 text-emerald-200"
-                      : "bg-slate-950 border-slate-800 text-slate-300 hover:border-slate-700"
-                  }`}
-                >
-                  <span>✅</span> Буде на тренуванні
-                </button>
-                <button
-                  type="button"
-                  disabled={isPending}
-                  onClick={() => handleAttendanceClick("absent")}
-                  className={`p-3 rounded-xl border text-xs font-bold transition cursor-pointer flex items-center justify-center gap-1.5 ${
-                    attendanceStatus === "absent"
-                      ? "bg-rose-500/20 border-rose-500 text-rose-200"
-                      : "bg-slate-950 border-slate-800 text-slate-300 hover:border-slate-700"
-                  }`}
-                >
-                  <span>🚫</span> Не буде сьогодні
-                </button>
-              </div>
-
-              <input
-                type="text"
-                value={attendanceNote}
-                onChange={(e) => setAttendanceNote(e.target.value)}
-                placeholder="Коротка причина (за бажанням, напр. школа / застуда / сімейні справи)"
-                className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-xs text-white focus:outline-none focus:border-sky-500"
-              />
-
-              {attendanceFeedback && (
-                <div
-                  className={`p-2.5 rounded-xl text-xs font-semibold ${
-                    attendanceFeedback.type === "ok"
-                      ? "bg-emerald-500/15 text-emerald-300 border border-emerald-500/30"
-                      : "bg-rose-500/15 text-rose-300 border border-rose-500/30"
-                  }`}
-                >
-                  {attendanceFeedback.text}
-                </div>
-              )}
-            </section>
+            {/* Відмітка присутності на найближчому тренуванні */}
+            <TrainingRsvpCard
+              audience="parent"
+              playerFirstName={data.player.firstName}
+              targetSession={
+                data.schedule.nextTrainingTarget || {
+                  date: new Date().toISOString().split("T")[0],
+                  sessionType: "training_team",
+                  title: "Сьогоднішнє тренування",
+                  isPlanned: false,
+                }
+              }
+              initialRsvp={data.schedule.nextTrainingRsvp ?? null}
+              onSubmit={async (payload) => {
+                const res = await submitParentAttendanceAction({
+                  rawToken,
+                  date: payload.date,
+                  status: payload.status,
+                  absenceReason: payload.absenceReason,
+                  note: payload.note,
+                });
+                if (res.record) {
+                  setMessages((prev) => [res.record!, ...prev]);
+                }
+                return res;
+              }}
+            />
 
             {/* Найближчі тренування / матчі */}
             <section className="rounded-2xl bg-slate-900 border border-slate-800 p-5 space-y-3">
@@ -2054,16 +1988,17 @@ export default function ParentPortalClient({ rawToken, initialData }: Props) {
                       key={s.id}
                       className="p-3 rounded-xl bg-slate-950 border border-slate-800 flex items-center justify-between gap-2 text-xs"
                     >
-                      <div className="font-bold text-white flex items-center gap-2">
+                      <div className="font-bold text-white flex items-center gap-2 flex-wrap">
                         <span>{s.sessionType === "match" ? "⚽" : "🏃"}</span>
                         <span>{s.title}</span>
+                        {s.matchdayLabel && (
+                          <span className="px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-300 border border-amber-500/30 text-[10px] font-semibold">
+                            {s.matchdayLabel}
+                          </span>
+                        )}
                       </div>
-                      <span className="font-mono text-sky-300 text-[11px]">
-                        {new Date(s.date).toLocaleDateString("uk-UA", {
-                          weekday: "short",
-                          day: "2-digit",
-                          month: "2-digit",
-                        })}
+                      <span className="font-mono text-sky-300 text-[11px] shrink-0">
+                        {formatRsvpDateUk(s.date)}
                       </span>
                     </div>
                   ))}

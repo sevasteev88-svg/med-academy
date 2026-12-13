@@ -44,6 +44,15 @@ import {
   hashTokenSha256,
   TELEGRAM_TOKEN_EXPIRATION_SECONDS,
 } from "@/lib/telegram-auth";
+import {
+  getPlayerNextTrainingAndRsvp,
+  upsertTrainingRsvp,
+} from "@/lib/training-rsvp-server";
+import type {
+  RsvpAbsenceReasonId,
+  RsvpStatus,
+  TrainingRsvpRecord,
+} from "@/types/training-rsvp";
 
 /**
  * Отримує або ініціалізує portal_token для гравця (викликається сервером або лікарем).
@@ -445,7 +454,7 @@ export async function getAuthorizedPlayerCabinetData() {
   // 1. Отримуємо дані гравця
   const { data: player, error: playerErr } = await supabase
     .from("players")
-    .select("id, club_id, first_name, last_name, position, teams(name)")
+    .select("id, club_id, team_id, first_name, last_name, position, teams(name)")
     .eq("id", playerId)
     .single();
 
@@ -694,6 +703,16 @@ export async function getAuthorizedPlayerCabinetData() {
     !consentSummary.isMinor ||
     consentSummary.scopes["data_processing"]?.status === "granted";
 
+  const clubTimezone = await getClubTimezone(playerClubId);
+  const todayClubDate = getClubDate(clubTimezone);
+  const rsvpContext = await getPlayerNextTrainingAndRsvp({
+    clubId: playerClubId,
+    playerId: player.id,
+    teamId: (player as any).team_id || null,
+    today: todayClubDate,
+    clubSettings: (clubRowRes.data as any)?.settings || null,
+  });
+
   return {
     success: true,
     mustChangePin: session.mustChangePin,
@@ -713,6 +732,8 @@ export async function getAuthorizedPlayerCabinetData() {
       prescribedSupplements,
       weeklySummary,
       todaySession,
+      nextTrainingTarget: rsvpContext.target,
+      nextTrainingRsvp: rsvpContext.currentRsvp,
       doctorContact: {
         name: medTg.doctorName,
         telegramUrl: medTg.doctorTelegramUrl,
@@ -1220,5 +1241,73 @@ export async function createPlayerSelfTelegramConnectLinkAction(): Promise<{
     success: true,
     deepLink: buildTelegramDeepLink(rawToken, botUsername),
     botUsername,
+  };
+}
+
+/**
+ * Швидка відмітка футболістом своєї присутності на найближчому тренуванні («Буду / Не буду»).
+ * - «Буду» зберігається в training_rsvps лише для тренера.
+ * - «Не буду» вимагає причину зі списку та сповіщає тренера і лікаря клубу в Telegram.
+ */
+export async function submitPlayerTrainingRsvpAction(input: {
+  date?: string;
+  status: RsvpStatus;
+  absenceReason?: RsvpAbsenceReasonId;
+  note?: string;
+}): Promise<{
+  success?: boolean;
+  rsvp?: TrainingRsvpRecord;
+  error?: string;
+}> {
+  const session = await getPlayerSession();
+  if (!session) {
+    return { error: "Не авторизовано. Увійдіть у кабінет гравця." };
+  }
+
+  const supabase = createAdminClient();
+  const { data: player } = await supabase
+    .from("players")
+    .select("id, club_id, team_id")
+    .eq("id", session.playerId)
+    .maybeSingle();
+
+  if (!player) {
+    return { error: "Профіль гравця не знайдено." };
+  }
+
+  const clubId = (player as any).club_id || DEFAULT_CLUB_ID;
+  const timezone = await getClubTimezone(clubId);
+  const today = getClubDate(timezone);
+
+  let targetDate =
+    input.date && /^\d{4}-\d{2}-\d{2}$/.test(input.date) ? input.date : "";
+  if (!targetDate) {
+    const rsvpContext = await getPlayerNextTrainingAndRsvp({
+      clubId,
+      playerId: player.id,
+      teamId: (player as any).team_id || null,
+      today,
+    });
+    targetDate = rsvpContext.target.date || today;
+  }
+
+  const res = await upsertTrainingRsvp({
+    clubId,
+    playerId: player.id,
+    teamId: (player as any).team_id || null,
+    date: targetDate,
+    status: input.status,
+    absenceReason: input.absenceReason ?? null,
+    note: input.note ?? null,
+    submittedBy: "player",
+  });
+
+  if (res.error) {
+    return { error: res.error };
+  }
+
+  return {
+    success: true,
+    rsvp: res.rsvp,
   };
 }

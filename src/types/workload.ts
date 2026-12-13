@@ -1,3 +1,5 @@
+import type { CoachTrainingRsvpView } from "./training-rsvp";
+
 export type RpeScore = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10;
 
 export type AttendanceStatus = "present" | "absent";
@@ -57,6 +59,7 @@ export type SessionRpeEntry = {
   attendance_status?: AttendanceStatus;
   absence_reason?: string | null;
   fifa11_status?: Fifa11Status;
+  session_source?: "manual" | "microcycle_plan";
   workload_au: number;
   notes?: string | null;
   created_at: string;
@@ -145,6 +148,7 @@ export type TeamTrainingPlayerItem = {
   rpeScore: RpeScore;
   playerRpe?: RpeScore | null;
   playerFeedback?: PlayerSessionFeedback | null;
+  rsvp?: CoachTrainingRsvpView | null;
   notes?: string;
 };
 
@@ -157,6 +161,7 @@ export type SaveTeamTrainingInput = {
   fifa11Status?: Fifa11Status;
   sessionNotes?: string;
   notifyTelegram?: boolean;
+  sessionSource?: "manual" | "microcycle_plan";
   players: {
     playerId: string;
     isPresent: boolean;

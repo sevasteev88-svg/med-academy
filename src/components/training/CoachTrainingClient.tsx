@@ -694,6 +694,32 @@ export default function CoachTrainingClient({
       </div>
 
       {/* Панель статистики складу */}
+      {(() => {
+        const rsvpAttendingCount = players.filter(
+          (p) => p.rsvp?.status === "attending"
+        ).length;
+        const rsvpAbsentCount = players.filter(
+          (p) => p.rsvp?.status === "absent"
+        ).length;
+        if (rsvpAttendingCount + rsvpAbsentCount === 0) return null;
+        return (
+          <div className="px-3.5 py-2.5 rounded-xl bg-sky-950/35 border border-sky-500/30 flex items-center justify-between gap-3 flex-wrap text-xs">
+            <div className="flex items-center gap-2 font-semibold text-sky-200">
+              <span>📋</span>
+              <span>Попередні відмітки на {date}:</span>
+            </div>
+            <div className="flex items-center gap-2 flex-wrap">
+              <span className="px-2 py-0.5 rounded-lg bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 font-bold">
+                ✅ {rsvpAttendingCount} підтвердили
+              </span>
+              <span className="px-2 py-0.5 rounded-lg bg-rose-500/15 border border-rose-500/30 text-rose-300 font-bold">
+                🚫 {rsvpAbsentCount} не будуть
+              </span>
+            </div>
+          </div>
+        );
+      })()}
+
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-1">
         <div className="flex items-center gap-3 text-xs">
           <span className="font-bold text-slate-300">Склад команди ({players.length}):</span>
@@ -764,11 +790,33 @@ export default function CoachTrainingClient({
                         <div className="font-bold text-white text-sm">
                           {p.playerName}
                         </div>
-                        <div className="text-[11px] text-slate-400 flex items-center gap-1.5">
+                        <div className="text-[11px] text-slate-400 flex items-center gap-1.5 flex-wrap mt-0.5">
                           <span className="font-mono px-1.5 py-0.2 rounded bg-slate-800 text-sky-400 text-[10px]">
                             {p.position}
                           </span>
+                          {p.rsvp && (
+                            <span
+                              className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-bold border ${
+                                p.rsvp.status === "attending"
+                                  ? "bg-emerald-500/15 text-emerald-300 border-emerald-500/30"
+                                  : "bg-rose-500/15 text-rose-300 border-rose-500/30"
+                              }`}
+                              title={p.rsvp.displayNote || undefined}
+                            >
+                              {p.rsvp.status === "attending"
+                                ? `✅ Буде (${p.rsvp.submittedBy === "parent" ? "батьки" : "гравець"})`
+                                : `🚫 Не буде: ${p.rsvp.absenceReasonLabel || "Пропуск"} (${
+                                    p.rsvp.submittedBy === "parent" ? "батьки" : "гравець"
+                                  })`}
+                            </span>
+                          )}
                         </div>
+                        {p.rsvp?.status === "absent" && p.rsvp.displayNote && (
+                          <div className="text-[10px] text-slate-400 italic mt-0.5 max-w-[260px] truncate" title={p.rsvp.displayNote}>
+                            {p.rsvp.isNoteMasked ? "🔒 " : "💬 "}
+                            {p.rsvp.displayNote}
+                          </div>
+                        )}
                       </td>
 
                       {/* Присутність (Toggle) */}

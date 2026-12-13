@@ -5,6 +5,7 @@ import {
   authenticatePlayerWithTokenAction,
   changePlayerPinAction,
   createPlayerSelfTelegramConnectLinkAction,
+  submitPlayerTrainingRsvpAction,
   submitRehabCheckinAction,
   playerLogoutAction,
 } from "@/actions/rehab-portal-action";
@@ -25,6 +26,7 @@ import QrScannerModal from "@/components/portal/QrScannerModal";
 import PlayerWellnessQuiz from "@/components/wellness/PlayerWellnessQuiz";
 import SubscriptionPaywall from "@/components/portal/SubscriptionPaywall";
 import PlayerPostSessionCard from "@/components/portal/PlayerPostSessionCard";
+import TrainingRsvpCard from "@/components/shared/TrainingRsvpCard";
 
 interface Props {
   initialSessionData?: any;
@@ -1267,6 +1269,23 @@ export default function RehabPortalClient({
         {/* TAB 2: Чек-ін щоденного самопочуття */}
         {activeTab === "checkin" && (
           <div className="space-y-4 animate-fadeIn">
+            {/* Відмітка присутності на найближчому тренуванні */}
+            {authenticatedPlayer?.nextTrainingTarget && (
+              <TrainingRsvpCard
+                audience="player"
+                targetSession={authenticatedPlayer.nextTrainingTarget}
+                initialRsvp={authenticatedPlayer.nextTrainingRsvp ?? null}
+                onSubmit={async (payload) =>
+                  submitPlayerTrainingRsvpAction({
+                    date: payload.date,
+                    status: payload.status,
+                    absenceReason: payload.absenceReason,
+                    note: payload.note,
+                  })
+                }
+              />
+            )}
+
             {/* Перемикач режимів: Quiz vs Швидка форма (як у розділі велнес) */}
             <div className="flex items-center justify-between p-1 bg-slate-950/80 rounded-2xl border border-sky-500/20 shadow-md">
               <button

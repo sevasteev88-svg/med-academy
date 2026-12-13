@@ -16,6 +16,8 @@ import { logAudit } from "@/lib/audit";
 import { getPlayerSession } from "@/lib/player-auth";
 import { getClubDate, getClubTimezone } from "@/lib/club-timezone";
 import { sendPostSessionRemindersInternal } from "@/lib/telegram-reminders-server";
+import { getTeamTrainingRsvpsForDate } from "@/lib/training-rsvp-server";
+import { mapRsvpToCoachView, shouldApplyRsvpToTrainingRow } from "@/types/training-rsvp";
 import type {
   TrainingSessionType,
   RpeScore,
@@ -186,6 +188,7 @@ export async function getTeamTrainingDataAction(params?: {
             team_session_id: parsedNotes?.team_session_id ?? null,
             session_type: parsedNotes?.session_type ?? s.session_type,
             fifa11_status: extractFifa11StatusFromSession(s),
+            session_source: parsedNotes?.session_source ?? "manual",
             cleanNotes: parsedNotes?.notes ?? (s.notes?.startsWith("[COACH_SESSION]") ? "" : s.notes),
             player_feedback: parsedNotes?.player_feedback ?? null,
           };
@@ -232,10 +235,29 @@ export async function getTeamTrainingDataAction(params?: {
     }
   }
 
-  // 5. Формуємо список гравців для таблиці
+  // 5. Завантажуємо попередні відмітки явки (RSVP від батьків / гравців) на цю дату
+  const rsvpMap = await getTeamTrainingRsvpsForDate({
+    clubId,
+    teamId: selectedTeamId,
+    playerIds,
+    date: targetDate,
+  });
+
+  // 6. Формуємо список гравців для таблиці
   const players: TeamTrainingPlayerItem[] = teamPlayers.map((p) => {
     const existing = existingWorkloads.find((w) => w.player_id === p.id);
     const selfRpe = playerSelfRpeMap.get(p.id) ?? (existing?.player_rpe ?? null);
+    const rawRsvp = rsvpMap.get(p.id) ?? null;
+    const coachRsvp = rawRsvp ? mapRsvpToCoachView(rawRsvp) : null;
+    const applyRsvp = Boolean(
+      coachRsvp &&
+        shouldApplyRsvpToTrainingRow({
+          hasExistingCoachSession: Boolean(existing),
+          existingSessionSource: existing?.session_source,
+          existingSessionCreatedAt: existing?.created_at,
+          rsvpUpdatedAt: rawRsvp?.updatedAt,
+        })
+    );
 
     if (existing) {
       let mappedReason = existing.absence_reason || "";
@@ -243,30 +265,49 @@ export async function getTeamTrainingDataAction(params?: {
       else if (mappedReason === "Вихідний день") mappedReason = "rest_day";
       else if (mappedReason === "Планове відновлення") mappedReason = "recovery";
 
+      let isPresent = existing.attendance_status !== "absent";
+      let minutes = existing.duration_minutes ?? 75;
+      let rpeScore = (existing.coach_rpe ?? existing.rpe_score ?? 6) as RpeScore;
+
+      if (applyRsvp && coachRsvp) {
+        if (coachRsvp.status === "absent") {
+          isPresent = false;
+          mappedReason = coachRsvp.workloadReasonId || "unspecified";
+          minutes = 0;
+          rpeScore = 0;
+        } else if (coachRsvp.status === "attending" && existing.session_source === "microcycle_plan") {
+          isPresent = true;
+        }
+      }
+
       return {
         playerId: p.id,
         playerName: `${p.first_name} ${p.last_name}`,
         position: p.position || "—",
-        isPresent: existing.attendance_status !== "absent",
+        isPresent,
         absenceReason: mappedReason,
-        minutes: existing.duration_minutes ?? 75,
-        rpeScore: (existing.coach_rpe ?? existing.rpe_score ?? 6) as RpeScore,
+        minutes,
+        rpeScore,
         playerRpe: selfRpe !== null && selfRpe !== undefined ? (selfRpe as RpeScore) : null,
         playerFeedback: existing.player_feedback || null,
+        rsvp: coachRsvp,
         notes: (existing.cleanNotes ?? (existing.notes?.startsWith("[COACH_SESSION]") ? "" : existing.notes)) || "",
       };
     }
+
+    const prefillAbsent = Boolean(applyRsvp && coachRsvp?.status === "absent");
 
     return {
       playerId: p.id,
       playerName: `${p.first_name} ${p.last_name}`,
       position: p.position || "—",
-      isPresent: true,
-      absenceReason: "",
-      minutes: 75,
-      rpeScore: 6,
+      isPresent: !prefillAbsent,
+      absenceReason: prefillAbsent ? (coachRsvp?.workloadReasonId || "unspecified") : "",
+      minutes: prefillAbsent ? 0 : 75,
+      rpeScore: prefillAbsent ? 0 : 6,
       playerRpe: selfRpe !== null && selfRpe !== undefined ? (selfRpe as RpeScore) : null,
       playerFeedback: null,
+      rsvp: coachRsvp,
       notes: "",
     };
   });
@@ -438,6 +479,7 @@ export async function saveTeamTrainingAction(input: SaveTeamTrainingInput) {
       attendance_status: isPresent ? "present" : "absent",
       absence_reason: !isPresent ? (item.absenceReason?.trim() || "unspecified") : null,
       fifa11_status: fifa11Status,
+      session_source: input.sessionSource || "manual",
       workload_au: workloadAu,
       notes: item.notes?.trim() || input.sessionNotes?.trim() || null,
       created_at: nowIso,
@@ -456,6 +498,7 @@ export async function saveTeamTrainingAction(input: SaveTeamTrainingInput) {
       duration_minutes: duration,
       rpe_score: Math.max(1, rpe),
       fifa11_status: fifa11Status,
+      session_source: input.sessionSource || "manual",
       workload_au: workloadAu,
       notes: noteJson,
     });
@@ -1246,6 +1289,8 @@ export async function saveWeeklyMicrocyclePlanAction(params: {
           defaultMinutes: isOff ? 0 : day.minutes,
           defaultRpe: isOff ? 0 : day.rpeScore,
           sessionNotes: day.notes || (isOff ? "Вихідний день" : ""),
+          notifyTelegram: false,
+          sessionSource: "microcycle_plan",
           players: activePlayers.map((p) => ({
             playerId: p.id,
             isPresent: !isOff,

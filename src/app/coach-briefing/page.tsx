@@ -2,6 +2,8 @@ import { createClient } from "@/utils/supabase/server";
 import { getCurrentUser, DEFAULT_CLUB_ID } from "@/lib/auth";
 import { getPlayerAvailability } from "@/lib/availability";
 import { getCoachParentAlertsAction } from "@/actions/parent-portal-actions";
+import { getClubDate, getClubTimezone } from "@/lib/club-timezone";
+import { getCoachBriefingRsvps } from "@/lib/training-rsvp-server";
 import CoachBriefingClient, { BriefingPlayer } from "@/components/coach/CoachBriefingClient";
 
 export default async function CoachBriefingPage() {
@@ -46,10 +48,19 @@ export default async function CoachBriefingPage() {
     teams = teams.filter((t) => coachTeams.includes(t.id));
   }
 
-  // 2. Єдине джерело доступності гравців та повідомлення від батьків (за 48 год)
-  const [availabilityReport, parentAlertsRes] = await Promise.all([
+  // 2. Єдине джерело доступності гравців, повідомлення від батьків (за 48 год) та RSVP на найближче тренування
+  const clubId = user?.clubId || DEFAULT_CLUB_ID;
+  const timezone = await getClubTimezone(clubId);
+  const today = getClubDate(timezone);
+
+  const [availabilityReport, parentAlertsRes, briefingRsvpsRes] = await Promise.all([
     getPlayerAvailability(user?.clubId),
     getCoachParentAlertsAction(),
+    getCoachBriefingRsvps({
+      clubId,
+      teamIds: teams.map((t) => t.id),
+      today,
+    }),
   ]);
 
   let briefingPlayers: BriefingPlayer[] = availabilityReport.players.map((p) => ({
@@ -63,6 +74,7 @@ export default async function CoachBriefingPage() {
     restriction_notes: p.restriction_notes,
     max_minutes: p.max_minutes,
     injury_summary: p.injury_summary,
+    rsvp: briefingRsvpsRes.byPlayerId[p.id] || null,
   }));
 
   // Якщо тренер — показуємо тільки гравців його команд

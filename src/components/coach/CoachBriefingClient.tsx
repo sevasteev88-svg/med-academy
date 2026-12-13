@@ -7,6 +7,7 @@ import { POSITION_LABELS } from "@/lib/constants";
 import { sendTelegramDigestAction } from "@/actions/send-telegram-digest-action";
 import CoachParentAlertsBanner from "@/components/coach/CoachParentAlertsBanner";
 import type { CoachParentAlertItem } from "@/types/parent-portal";
+import { formatRsvpDateUk, type CoachTrainingRsvpView } from "@/types/training-rsvp";
 
 export interface BriefingPlayer {
   id: string;
@@ -23,6 +24,7 @@ export interface BriefingPlayer {
   fitness_alert?: string;
   acwr?: number;
   wellness_score?: number;
+  rsvp?: (CoachTrainingRsvpView & { date: string; sessionTitle: string }) | null;
 }
 
 export interface CoachBriefingProps {
@@ -55,6 +57,26 @@ export default function CoachBriefingClient({ teams, players, parentAlerts = [] 
   const availableList = filtered.filter((p) => p.status === "available");
   const restrictedList = filtered.filter((p) => p.status === "restricted");
   const unavailableList = filtered.filter((p) => p.status === "unavailable");
+
+  const renderRsvpBadge = (p: BriefingPlayer) => {
+    if (!p.rsvp) return null;
+    return (
+      <div className="mt-1">
+        <span
+          className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-bold border ${
+            p.rsvp.status === "attending"
+              ? "bg-emerald-500/15 text-emerald-300 border-emerald-500/30"
+              : "bg-rose-500/15 text-rose-300 border-rose-500/30"
+          }`}
+          title={p.rsvp.displayNote || undefined}
+        >
+          {p.rsvp.status === "attending"
+            ? `✅ Буде (${formatRsvpDateUk(p.rsvp.date)})`
+            : `🚫 Не буде · ${p.rsvp.absenceReasonLabel || "Пропуск"}`}
+        </span>
+      </div>
+    );
+  };
 
   const totalCount = filtered.length;
   const availPct = totalCount > 0 ? Math.round((availableList.length / totalCount) * 100) : 0;
@@ -478,6 +500,28 @@ export default function CoachBriefingClient({ teams, players, parentAlerts = [] 
           </div>
         </div>
 
+        {/* Попередня явка (RSVP) на найближче тренування */}
+        {(() => {
+          const rsvpAttending = filtered.filter((p) => p.rsvp?.status === "attending").length;
+          const rsvpAbsent = filtered.filter((p) => p.rsvp?.status === "absent").length;
+          if (rsvpAttending + rsvpAbsent === 0) return null;
+          return (
+            <div className="px-4 py-2.5 rounded-2xl bg-sky-950/35 border border-sky-500/30 flex items-center justify-between gap-3 flex-wrap text-xs">
+              <span className="font-bold text-sky-200 flex items-center gap-1.5">
+                <span>📋</span> Явка на найближче тренування:
+              </span>
+              <div className="flex items-center gap-2 flex-wrap">
+                <span className="px-2.5 py-0.5 rounded-lg bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 font-bold">
+                  ✅ {rsvpAttending} підтвердили
+                </span>
+                <span className="px-2.5 py-0.5 rounded-lg bg-rose-500/15 border border-rose-500/30 text-rose-300 font-bold">
+                  🚫 {rsvpAbsent} не будуть
+                </span>
+              </div>
+            </div>
+          );
+        })()}
+
         {/* 3 Main Action Columns */}
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
           {/* 1. GREEN: 100% MATCH READY */}
@@ -511,6 +555,7 @@ export default function CoachBriefingClient({ teams, players, parentAlerts = [] 
                         </span>
                       </div>
                       <div className="text-[10px] text-slate-400 mt-0.5">{p.team_name}</div>
+                      {renderRsvpBadge(p)}
                     </div>
 
                     <div className="text-right shrink-0">
@@ -556,6 +601,7 @@ export default function CoachBriefingClient({ teams, players, parentAlerts = [] 
                           </span>
                         </div>
                         <div className="text-[10px] text-slate-400 mt-0.5">{p.team_name}</div>
+                        {renderRsvpBadge(p)}
                       </div>
 
                       <div className="text-right shrink-0">
@@ -607,6 +653,7 @@ export default function CoachBriefingClient({ teams, players, parentAlerts = [] 
                           </span>
                         </div>
                         <div className="text-[10px] text-slate-400 mt-0.5">{p.team_name}</div>
+                        {renderRsvpBadge(p)}
                       </div>
 
                       <div className="text-right shrink-0">
