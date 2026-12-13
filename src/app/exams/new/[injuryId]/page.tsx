@@ -4,6 +4,7 @@
 import { createClient } from "@/utils/supabase/server";
 import { notFound } from "next/navigation";
 import ExamFormClient from "./ExamFormClient";
+import { getClubDate, getClubTimezone } from "@/lib/club-timezone";
 
 export default async function ExamPage({
   params,
@@ -18,6 +19,7 @@ export default async function ExamPage({
     .from("injuries")
     .select(`
       id,
+      club_id,
       location,
       injury_type,
       date_of_injury,
@@ -32,6 +34,9 @@ export default async function ExamPage({
     .single();
 
   if (!injury) notFound();
+
+  const timezone = await getClubTimezone(injury.club_id ?? undefined);
+  const todayDate = getClubDate(timezone);
 
   const p = injury.players as any;
   const playerName = p ? `${p.last_name} ${p.first_name}` : "—";
@@ -55,6 +60,9 @@ export default async function ExamPage({
       playerName={playerName}
       injuryInfo={injuryInfo}
       prevLogs={prevLogs ?? []}
+      todayDate={todayDate}
+      dateOfInjury={injury.date_of_injury}
+      currentStatus={injury.status as "active" | "rehabilitation" | "closed"}
     />
   );
 }

@@ -73,7 +73,8 @@ export default async function InjuryDetailPage({ params }: Props) {
       .from("injury_examinations")
       .select("*")
       .eq("injury_id", id)
-      .order("date", { ascending: false }),
+      .order("date", { ascending: false })
+      .order("created_at", { ascending: false }),
     supabase
       .from("injury_logs")
       .select("*")

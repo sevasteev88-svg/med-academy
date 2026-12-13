@@ -5,10 +5,25 @@
 
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
+import { Calendar } from "lucide-react";
 import { addExaminationAction } from "@/actions/add-examination-action";
 import VoiceNoteTextarea from "@/components/voice/VoiceNoteTextarea";
+import {
+  formatIsoDateUk,
+  isValidIsoDate,
+  shiftIsoDate,
+  validateExaminationDate,
+} from "@/lib/examination-date";
 
 type StatusOption = "active" | "rehabilitation" | "closed";
+
+function getLocalIsoDate(): string {
+  const now = new Date();
+  const y = String(now.getFullYear()).padStart(4, "0");
+  const m = String(now.getMonth() + 1).padStart(2, "0");
+  const d = String(now.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
 
 // ── UI ────────────────────────────────────────────────────────────────────────
 function SectionLabel({ children }: { children: React.ReactNode }) {
@@ -131,19 +146,31 @@ export default function ExamFormClient({
   playerName,
   injuryInfo,
   prevLogs,
+  todayDate,
+  dateOfInjury,
+  currentStatus,
 }: {
   injuryId: string;
   playerName: string;
   injuryInfo: string;
   prevLogs: { date: string; note: string }[];
+  todayDate?: string;
+  dateOfInjury?: string;
+  currentStatus?: StatusOption;
 }) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
 
-  const today = new Date().toISOString().split("T")[0];
+  const resolvedToday =
+    todayDate && isValidIsoDate(todayDate) ? todayDate : getLocalIsoDate();
+  const minExamDate =
+    dateOfInjury && isValidIsoDate(dateOfInjury) && dateOfInjury <= resolvedToday
+      ? dateOfInjury
+      : undefined;
 
   // Поля огляду
+  const [examDate, setExamDate] = useState(resolvedToday);
   const [vas, setVas] = useState(5);
   const [edema, setEdema] = useState("moderate");
   const [hematoma, setHematoma] = useState("none");
@@ -159,11 +186,29 @@ export default function ExamFormClient({
   const [gonioExt, setGonioExt] = useState("");
 
   // Дії над травмою
-  const [newStatus, setNewStatus] = useState<StatusOption>("active");
+  const [newStatus, setNewStatus] = useState<StatusOption>(currentStatus ?? "active");
   const [nextExam, setNextExam] = useState("");
+
+  const quickDates = [
+    { label: "Сьогодні", value: resolvedToday },
+    { label: "Вчора", value: shiftIsoDate(resolvedToday, -1) },
+    { label: "Позавчора", value: shiftIsoDate(resolvedToday, -2) },
+  ].filter((item) => !minExamDate || item.value >= minExamDate);
+
+  const isBackdated = Boolean(examDate && isValidIsoDate(examDate) && examDate < resolvedToday);
 
   function handleSave() {
     setError(null);
+
+    const dateCheck = validateExaminationDate({
+      examDate,
+      todayDate: resolvedToday,
+      injuryDate: dateOfInjury,
+    });
+    if (!dateCheck.valid) {
+      setError(dateCheck.error);
+      return;
+    }
 
     // Збираємо objective_note + гоніометрія
     let objNote = objectiveNote.trim();
@@ -174,7 +219,7 @@ export default function ExamFormClient({
 
     const fd = new FormData();
     fd.set("injuryId", injuryId);
-    fd.set("date", today);
+    fd.set("date", examDate);
     fd.set("vasScore", String(vas));
     fd.set("edema", edema);
     fd.set("hematoma", hematoma);
@@ -212,8 +257,12 @@ export default function ExamFormClient({
             <div className="text-sm font-bold text-white">Новий огляд</div>
             <div className="text-[11px] text-slate-400">Заповніть дані прийому</div>
           </div>
-          <div className="ml-auto text-[11px] text-slate-400 font-mono">
-            {new Date().toLocaleDateString("uk-UA")}
+          <div
+            className={`ml-auto text-[11px] font-mono ${
+              isBackdated ? "text-amber-400 font-semibold" : "text-slate-400"
+            }`}
+          >
+            {formatIsoDateUk(examDate || resolvedToday)}
           </div>
         </div>
 
@@ -230,6 +279,62 @@ export default function ExamFormClient({
 
         {/* Основна форма в єдиному стилі */}
         <div className="p-5 rounded-2xl bg-slate-900/60 backdrop-blur-md border border-sky-500/15 shadow-[0_4px_25px_rgba(0,0,0,0.35)] space-y-5">
+
+          {/* Дата огляду */}
+          <div>
+            <div className="flex items-center justify-between gap-2 mb-2">
+              <div className="flex items-center gap-2 flex-1">
+                <span className="text-[10px] uppercase tracking-wider font-bold text-sky-400 whitespace-nowrap">
+                  Дата огляду
+                </span>
+                <div className="flex-1 h-px bg-sky-500/15" />
+              </div>
+              {minExamDate && (
+                <span className="text-[10px] text-slate-500 font-mono whitespace-nowrap">
+                  Дата травми: {formatIsoDateUk(minExamDate)}
+                </span>
+              )}
+            </div>
+            <div className="space-y-2.5">
+              <div className="relative">
+                <input
+                  id="examDate"
+                  type="date"
+                  value={examDate}
+                  onChange={(e) => setExamDate(e.target.value)}
+                  min={minExamDate}
+                  max={resolvedToday}
+                  required
+                  className="w-full bg-slate-950/80 border border-sky-500/20 rounded-xl pl-9 pr-3 py-2 text-xs text-slate-200 outline-none focus:border-sky-500/50 transition-colors [color-scheme:dark]"
+                />
+                <Calendar className="w-3.5 h-3.5 text-sky-400/80 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              </div>
+              <div className="flex gap-2 flex-wrap">
+                {quickDates.map((preset) => {
+                  const active = examDate === preset.value;
+                  return (
+                    <button
+                      key={preset.value}
+                      type="button"
+                      onClick={() => setExamDate(preset.value)}
+                      className={`px-3 py-1.5 rounded-xl text-[11px] font-semibold border transition-all ${
+                        active
+                          ? "bg-sky-500/15 text-sky-300 border-sky-500/35"
+                          : "bg-slate-950/60 text-slate-400 border-slate-800 hover:border-sky-500/30 hover:text-slate-200"
+                      }`}
+                    >
+                      {preset.label}
+                    </button>
+                  );
+                })}
+              </div>
+              {isBackdated && (
+                <p className="text-[11px] text-amber-300 bg-amber-500/10 border border-amber-500/25 rounded-xl px-3 py-2">
+                  Запис заднім числом — огляд буде збережено за {formatIsoDateUk(examDate)}
+                </p>
+              )}
+            </div>
+          </div>
 
           {/* VAS */}
           <div>
@@ -283,7 +388,7 @@ export default function ExamFormClient({
                     value={gonioFlex}
                     onChange={(e) => setGonioFlex(e.target.value)}
                     placeholder="напр. 120"
-                    className="w-full bg-slate-950/80 border border-sky-500/20 rounded-xl px-3 py-2 text-xs text-slate-200 outline-none focus:border-sky-500/50"
+                    className="w-full bg-slate-950/80 border border-sky-500/20 rounded-xl px-3 py-2 text-xs text-slate-200 outline-none focus:border-sky-500/50 [color-scheme:dark]"
                   />
                 </div>
                 <div>
@@ -293,7 +398,7 @@ export default function ExamFormClient({
                     value={gonioExt}
                     onChange={(e) => setGonioExt(e.target.value)}
                     placeholder="напр. 0"
-                    className="w-full bg-slate-950/80 border border-sky-500/20 rounded-xl px-3 py-2 text-xs text-slate-200 outline-none focus:border-sky-500/50"
+                    className="w-full bg-slate-950/80 border border-sky-500/20 rounded-xl px-3 py-2 text-xs text-slate-200 outline-none focus:border-sky-500/50 [color-scheme:dark]"
                   />
                 </div>
               </div>
@@ -344,8 +449,9 @@ export default function ExamFormClient({
               <input
                 type="date"
                 value={nextExam}
+                min={examDate || resolvedToday}
                 onChange={(e) => setNextExam(e.target.value)}
-                className="w-full bg-slate-950/80 border border-sky-500/20 rounded-xl px-3 py-2 text-xs text-slate-200 outline-none focus:border-sky-500/50"
+                className="w-full bg-slate-950/80 border border-sky-500/20 rounded-xl px-3 py-2 text-xs text-slate-200 outline-none focus:border-sky-500/50 [color-scheme:dark]"
               />
             </div>
           </div>

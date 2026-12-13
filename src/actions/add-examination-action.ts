@@ -3,6 +3,11 @@ import { createClient } from "@/utils/supabase/server";
 import { revalidatePath } from "next/cache";
 import { assertDoctor } from "@/lib/auth";
 import { logAudit } from "@/lib/audit";
+import { getClubDate, getClubTimezone } from "@/lib/club-timezone";
+import {
+  shouldUpdateInjuryLatestVas,
+  validateExaminationDate,
+} from "@/lib/examination-date";
 
 export type AddExamState = { error?: string; success?: boolean };
 
@@ -16,7 +21,7 @@ export async function addExaminationAction(
   const supabase = await createClient();
 
   const injuryId = formData.get("injuryId") as string;
-  const date = formData.get("date") as string;
+  const date = ((formData.get("date") as string) || "").trim();
   const vasScore = Number(formData.get("vasScore"));
   const edema = formData.get("edema") as string;
   const hematoma = formData.get("hematoma") as string;
@@ -34,7 +39,7 @@ export async function addExaminationAction(
 
   const { data: injuryCheck } = await supabase
     .from("injuries")
-    .select("id, player_id")
+    .select("id, player_id, date_of_injury, status, actual_return_date")
     .eq("id", injuryId)
     .eq("club_id", auth.user.clubId)
     .maybeSingle();
@@ -42,6 +47,26 @@ export async function addExaminationAction(
   if (!injuryCheck) {
     return { error: "Травму не знайдено або доступ заборонено" };
   }
+
+  const timezone = await getClubTimezone(auth.user.clubId);
+  const clubToday = getClubDate(timezone);
+  const dateValidation = validateExaminationDate({
+    examDate: date,
+    todayDate: clubToday,
+    injuryDate: injuryCheck.date_of_injury,
+  });
+  if (!dateValidation.valid) {
+    return { error: dateValidation.error };
+  }
+
+  const { data: latestExistingExam } = await supabase
+    .from("injury_examinations")
+    .select("date")
+    .eq("injury_id", injuryId)
+    .eq("club_id", auth.user.clubId)
+    .order("date", { ascending: false })
+    .limit(1)
+    .maybeSingle();
 
   // 1. Зберігаємо структурований огляд
   const { error: examErr } = await supabase.from("injury_examinations").insert({
@@ -61,30 +86,42 @@ export async function addExaminationAction(
   if (examErr) return { error: examErr.message };
 
   // 2. Оновлюємо травму: поточний ВАШ, статус, дата повернення
-  const injuryUpdate: Record<string, unknown> = { vas_score: vasScore };
+  const injuryUpdate: Record<string, unknown> = {};
+  if (
+    shouldUpdateInjuryLatestVas({
+      examDate: date,
+      latestExamDate: latestExistingExam?.date,
+    })
+  ) {
+    injuryUpdate.vas_score = vasScore;
+  }
   if (newStatus) {
     injuryUpdate.status = newStatus;
     if (newStatus === "closed") {
-      injuryUpdate.actual_return_date = new Date().toISOString().split("T")[0];
+      const alreadyClosedWithDate =
+        injuryCheck.status === "closed" && Boolean(injuryCheck.actual_return_date);
+      if (!alreadyClosedWithDate) {
+        injuryUpdate.actual_return_date = date;
+      }
     }
   }
   if (nextExamDate) {
     injuryUpdate.next_exam_date = nextExamDate;
   }
 
-  const { data: updatedInjury } = await supabase
-    .from("injuries")
-    .update(injuryUpdate)
-    .eq("id", injuryId)
-    .eq("club_id", auth.user.clubId)
-    .select("player_id")
-    .single();
+  if (Object.keys(injuryUpdate).length > 0) {
+    await supabase
+      .from("injuries")
+      .update(injuryUpdate)
+      .eq("id", injuryId)
+      .eq("club_id", auth.user.clubId);
+  }
 
   await logAudit({
     action: "add_examination",
     entity: "examination",
     entityId: injuryId,
-    playerId: updatedInjury?.player_id,
+    playerId: injuryCheck.player_id,
     meta: {
       date,
       new_status: newStatus || null,
@@ -95,6 +132,8 @@ export async function addExaminationAction(
 
   revalidatePath(`/injuries/${injuryId}`);
   revalidatePath("/injuries");
+  revalidatePath("/exams/upcoming");
+  revalidatePath("/exams/new");
   revalidatePath("/");
   return { success: true };
 }
