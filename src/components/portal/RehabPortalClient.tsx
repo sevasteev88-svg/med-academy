@@ -4,6 +4,7 @@ import React, { useState, useTransition, useMemo } from "react";
 import {
   authenticatePlayerWithTokenAction,
   changePlayerPinAction,
+  createPlayerSelfTelegramConnectLinkAction,
   submitRehabCheckinAction,
   playerLogoutAction,
 } from "@/actions/rehab-portal-action";
@@ -152,6 +153,11 @@ export default function RehabPortalClient({
 
   const [isSubmitted, setIsSubmitted] = useState<boolean>(false);
   const [isSubmitting, startSubmit] = useTransition();
+
+  // Стан підключення Telegram-бота футболістом
+  const [tgDeepLink, setTgDeepLink] = useState<string | null>(null);
+  const [tgError, setTgError] = useState<string | null>(null);
+  const [tgLoading, setTgLoading] = useState<boolean>(false);
 
   // Helper to extract clean token from URL or string
   const cleanToken = (val: string): string => {
@@ -530,6 +536,9 @@ export default function RehabPortalClient({
   const doctorContact = authenticatedPlayer?.doctorContact as
     | { name?: string | null; telegramUrl?: string | null; phone?: string | null }
     | undefined;
+  const telegramBot = authenticatedPlayer?.telegramBot as
+    | { botUsername?: string | null; isBound?: boolean; needsParentConsent?: boolean }
+    | undefined;
 
   // 1. Success Screen
   if (isSubmitted) {
@@ -791,6 +800,103 @@ export default function RehabPortalClient({
                 {isChangingPin ? "Збереження..." : "Встановити мій постійний PIN"}
               </button>
             </form>
+          </div>
+        )}
+
+        {/* Підключення Telegram-бота футболістом */}
+        {telegramBot?.botUsername && (
+          <div
+            className={`p-3 rounded-2xl border space-y-2.5 ${
+              telegramBot.isBound
+                ? "bg-emerald-950/25 border-emerald-500/30"
+                : "bg-gradient-to-br from-sky-950/70 via-slate-950 to-indigo-950/60 border-sky-500/35"
+            }`}
+          >
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+              <div className="text-xs space-y-0.5">
+                <div className="font-bold text-white flex items-center gap-1.5 flex-wrap">
+                  <span>✈️</span>
+                  <span>
+                    {telegramBot.isBound
+                      ? "Telegram-бот підключено"
+                      : "Підключити Telegram-бота"}
+                  </span>
+                  {telegramBot.isBound && (
+                    <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
+                      ● Активно
+                    </span>
+                  )}
+                </div>
+                <div className="text-[11px] text-slate-300">
+                  {telegramBot.isBound
+                    ? "Нагадування про анкету, тренування та рекомендації лікаря приходять у Telegram."
+                    : "Нагадування про анкету, тренування та рекомендації лікаря."}
+                </div>
+                {telegramBot.needsParentConsent && !telegramBot.isBound && (
+                  <div className="text-[11px] text-amber-300 pt-0.5">
+                    ⚠️ Спочатку батьки мають підписати згоду на обробку даних у Сімейному кабінеті.
+                  </div>
+                )}
+              </div>
+
+              <button
+                type="button"
+                disabled={tgLoading || (Boolean(telegramBot.needsParentConsent) && !telegramBot.isBound)}
+                onClick={async () => {
+                  setTgError(null);
+                  setTgLoading(true);
+                  try {
+                    const res = await createPlayerSelfTelegramConnectLinkAction();
+                    if (res.error || !res.deepLink) {
+                      setTgError(
+                        res.error || "Не вдалося сформувати посилання для Telegram"
+                      );
+                    } else {
+                      setTgDeepLink(res.deepLink);
+                      window.open(res.deepLink, "_blank", "noopener,noreferrer");
+                    }
+                  } catch {
+                    setTgError("Помилка з'єднання. Спробуйте ще раз.");
+                  } finally {
+                    setTgLoading(false);
+                  }
+                }}
+                className={`inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold transition shrink-0 cursor-pointer disabled:opacity-50 ${
+                  telegramBot.isBound
+                    ? "bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700"
+                    : "bg-gradient-to-r from-sky-500 to-indigo-500 hover:from-sky-400 hover:to-indigo-400 text-white shadow-sm"
+                }`}
+              >
+                {tgLoading
+                  ? "Підготовка..."
+                  : telegramBot.isBound
+                  ? "Перепідключити"
+                  : "🚀 Підключити Telegram-бота"}
+              </button>
+            </div>
+
+            {tgError && (
+              <div className="p-2 rounded-xl bg-rose-500/15 border border-rose-500/30 text-[11px] text-rose-300">
+                {tgError}
+              </div>
+            )}
+
+            {tgDeepLink && (
+              <div className="p-2.5 rounded-xl bg-slate-950/80 border border-sky-500/30 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <span className="text-[11px] text-slate-300">
+                  Якщо Telegram не відкрився сам — натисніть і виберіть <strong>Start</strong>:
+                </span>
+                <a
+                  href={tgDeepLink}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold transition shrink-0"
+                >
+                  <span>✈️</span>
+                  <span>Відкрити @{telegramBot.botUsername} і натиснути Start</span>
+                </a>
+              </div>
+            )}
           </div>
         )}
 

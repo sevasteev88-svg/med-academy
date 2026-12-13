@@ -1,5 +1,5 @@
 /**
- * Масова видача 7-денного тестового доступу (trialing) та генерація персональних
+ * Масова видача місячного тестового доступу (trialing) та генерація персональних
  * посилань для батьків (/parent/[token]) і футболістів (/a/[token]) команди ДЮСШ-11 U13.
  *
  * Запуск:
@@ -31,7 +31,7 @@ function loadEnvLocal() {
 
 function parseArgs(argv: string[]) {
   let baseUrl = process.env.NEXT_PUBLIC_APP_URL || "https://med-academy-alpha.vercel.app";
-  let days = 7;
+  let days = 31;
   let outPath: string | null = null;
 
   for (let i = 0; i < argv.length; i++) {
@@ -155,7 +155,7 @@ async function main() {
         trial_ends_at: trialEndIso,
         canceled_at: null,
         grace_period_ends_at: null,
-        comped_reason: `Тестовий доступ (${days} днів)`,
+        comped_reason: days >= 28 ? "Тестовий доступ (1 місяць)" : `Тестовий доступ (${days} днів)`,
         comped_by: null,
         provider: "manual",
         updated_at: nowIso,
@@ -209,7 +209,7 @@ async function main() {
       player_id: player.id,
       guardian_id: null,
       token_hash: parentTokenHash,
-      label: `Сімейний доступ · Тест ${days} днів`,
+      label: days >= 28 ? "Сімейний доступ · Тест 1 місяць" : `Сімейний доступ · Тест ${days} днів`,
       is_active: true,
       created_by: null,
     });

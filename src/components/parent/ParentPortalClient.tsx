@@ -8,6 +8,7 @@ import {
   GUARDIAN_RELATION_UA,
 } from "@/lib/consent-constants";
 import {
+  createParentTelegramConnectLinkAction,
   submitParentAttendanceAction,
   submitParentConsentsAction,
   submitParentContactProfileAction,
@@ -178,6 +179,11 @@ export default function ParentPortalClient({ rawToken, initialData }: Props) {
   const [showRenewPaywall, setShowRenewPaywall] = useState<boolean>(false);
   const [showInstallModal, setShowInstallModal] = useState<boolean>(false);
   const [isStandalone, setIsStandalone] = useState<boolean>(false);
+
+  // Стан підключення Telegram-бота батьками
+  const [tgConnectLink, setTgConnectLink] = useState<string | null>(null);
+  const [tgConnectError, setTgConnectError] = useState<string | null>(null);
+  const [tgConnectLoading, setTgConnectLoading] = useState<boolean>(false);
 
   const [isPending, startTransition] = useTransition();
 
@@ -674,7 +680,7 @@ export default function ParentPortalClient({ rawToken, initialData }: Props) {
           </div>
         ) : (
           <>
-        {/* БАНЕР ТЕСТОВОГО ДОСТУПУ (7 ДНІВ) */}
+        {/* БАНЕР ТЕСТОВОГО ДОСТУПУ */}
         {data.subscription.status === "trialing" && (
           <div className="rounded-2xl bg-indigo-500/15 border border-indigo-400/40 px-4 py-3 text-xs text-indigo-100 flex items-center justify-between gap-2 flex-wrap">
             <div className="flex items-center gap-2 font-semibold">
@@ -938,6 +944,117 @@ export default function ParentPortalClient({ rawToken, initialData }: Props) {
                 </button>
               </div>
             </form>
+          </section>
+        )}
+
+        {/* КАРТКА ПІДКЛЮЧЕННЯ TELEGRAM-БОТА ДЛЯ БАТЬКІВ */}
+        {data.telegramBot?.botUsername && (
+          <section
+            className={`rounded-2xl border p-4 space-y-3 print:hidden ${
+              data.telegramBot.isParentBound
+                ? "bg-emerald-950/25 border-emerald-500/35"
+                : "bg-gradient-to-br from-sky-950/70 via-slate-900 to-indigo-950/60 border-sky-500/40 shadow-lg"
+            }`}
+          >
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="space-y-1">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span className="text-base">✈️</span>
+                  <h2 className="text-xs sm:text-sm font-black text-white">
+                    {data.telegramBot.isParentBound
+                      ? "Telegram-бота підключено"
+                      : "Підключіть Telegram-бота клубу"}
+                  </h2>
+                  {data.telegramBot.isParentBound ? (
+                    <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
+                      ● Активно
+                      {data.telegramBot.boundParentCount > 1
+                        ? ` (${data.telegramBot.boundParentCount} акаунти)`
+                        : ""}
+                    </span>
+                  ) : (
+                    <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/20 text-amber-300 border border-amber-500/30">
+                      Рекомендовано
+                    </span>
+                  )}
+                </div>
+                <p className="text-[11px] sm:text-xs text-slate-300 leading-relaxed">
+                  {data.telegramBot.isParentBound
+                    ? "Сюди приходитимуть рекомендації лікаря, нагадування про анкету (для дітей до 14 років) та сповіщення щодо підписки."
+                    : "Отримуйте рекомендації спортивного лікаря, нагадування про чекін та сповіщення про підписку в Telegram. Натисніть кнопку нижче та «Start» у боті."}
+                </p>
+                {data.telegramBot.isParentBound && (
+                  <div className="text-[11px] text-slate-400">
+                    Кабінет футболіста:{" "}
+                    {data.telegramBot.isPlayerBound ? (
+                      <span className="text-emerald-300 font-semibold">✅ підключено до бота</span>
+                    ) : (
+                      <span className="text-amber-300">
+                        ще не підключено (кнопка є всередині кабінету гравця)
+                      </span>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              <button
+                type="button"
+                disabled={tgConnectLoading}
+                onClick={async () => {
+                  setTgConnectError(null);
+                  setTgConnectLoading(true);
+                  try {
+                    const res = await createParentTelegramConnectLinkAction(rawToken);
+                    if (res.error || !res.deepLink) {
+                      setTgConnectError(
+                        res.error || "Не вдалося сформувати посилання для Telegram"
+                      );
+                    } else {
+                      setTgConnectLink(res.deepLink);
+                      window.open(res.deepLink, "_blank", "noopener,noreferrer");
+                    }
+                  } catch {
+                    setTgConnectError("Помилка з'єднання. Спробуйте ще раз.");
+                  } finally {
+                    setTgConnectLoading(false);
+                  }
+                }}
+                className={`px-4 py-2.5 rounded-xl text-xs font-bold transition shrink-0 cursor-pointer disabled:opacity-50 ${
+                  data.telegramBot.isParentBound
+                    ? "bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700"
+                    : "bg-gradient-to-r from-sky-500 to-indigo-500 hover:from-sky-400 hover:to-indigo-400 text-white shadow-md shadow-sky-950/50"
+                }`}
+              >
+                {tgConnectLoading
+                  ? "Підготовка посилання..."
+                  : data.telegramBot.isParentBound
+                  ? "+ Підключити ще один акаунт"
+                  : "🚀 Підключити Telegram-бота"}
+              </button>
+            </div>
+
+            {tgConnectError && (
+              <div className="p-2.5 rounded-xl bg-rose-500/15 border border-rose-500/30 text-xs text-rose-300">
+                {tgConnectError}
+              </div>
+            )}
+
+            {tgConnectLink && (
+              <div className="p-3 rounded-xl bg-slate-950/70 border border-sky-500/30 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                <span className="text-[11px] text-slate-300">
+                  Якщо Telegram не відкрився автоматично (наприклад, на iPhone), натисніть кнопку праворуч і далі <strong>Start</strong>:
+                </span>
+                <a
+                  href={tgConnectLink}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold transition shrink-0"
+                >
+                  <span>✈️</span>
+                  <span>Відкрити @{data.telegramBot.botUsername} і натиснути Start</span>
+                </a>
+              </div>
+            )}
           </section>
         )}
 

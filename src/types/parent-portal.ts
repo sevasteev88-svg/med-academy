@@ -218,6 +218,12 @@ export interface ParentPortalData {
     telegramUrl: string | null;
     phone: string | null;
   };
+  telegramBot?: {
+    botUsername: string | null;
+    isParentBound: boolean;
+    boundParentCount: number;
+    isPlayerBound: boolean;
+  };
   subscription: {
     isActive: boolean;
     status: SubscriptionStatus;

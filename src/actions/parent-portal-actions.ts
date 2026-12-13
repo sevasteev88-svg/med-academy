@@ -49,6 +49,13 @@ import {
   getClubMedicalTelegramConfig,
   sendClubMedicalChatAlert,
 } from "@/lib/medical-telegram";
+import { getClubTelegramConfig } from "@/lib/club-telegram";
+import {
+  buildParentTelegramDeepLink,
+  generateTelegramBindingToken,
+  hashParentTelegramToken,
+  TELEGRAM_TOKEN_EXPIRATION_SECONDS,
+} from "@/lib/telegram-auth";
 
 function hashToken(raw: string): string {
   return crypto.createHash("sha256").update(raw.trim()).digest("hex");
@@ -331,6 +338,8 @@ export async function getParentPortalDataAction(
     nutritionRes,
     medTg,
     guardiansRes,
+    clubTg,
+    playerTgBindingsRes,
   ] = await Promise.all([
     admin
       .from("players")
@@ -339,7 +348,7 @@ export async function getParentPortalDataAction(
       .maybeSingle(),
     admin
       .from("clubs")
-      .select("name")
+      .select("name, settings")
       .eq("id", tokenRow.club_id)
       .maybeSingle(),
     admin
@@ -401,10 +410,17 @@ export async function getParentPortalDataAction(
     getClubMedicalTelegramConfig(tokenRow.club_id),
     admin
       .from("guardians")
-      .select("id, full_name, relation, phone, is_primary")
+      .select("id, full_name, relation, phone, telegram_chat_id, is_primary")
       .eq("player_id", tokenRow.player_id)
       .order("is_primary", { ascending: false })
       .order("created_at", { ascending: true }),
+    getClubTelegramConfig(tokenRow.club_id),
+    admin
+      .from("player_telegram_bindings")
+      .select("telegram_chat_id, status")
+      .eq("player_id", tokenRow.player_id)
+      .eq("club_id", tokenRow.club_id)
+      .eq("status", "active"),
   ]);
 
   const player = playerRes.data as any;
@@ -698,6 +714,28 @@ export async function getParentPortalDataAction(
       })
     : false;
 
+  const clubSettings = ((clubRes.data as any)?.settings || {}) as Record<string, any>;
+  const parentChatIds = new Set<string>();
+  const storedParentBindings = clubSettings.parent_telegram_bindings?.[player.id];
+  if (Array.isArray(storedParentBindings)) {
+    for (const item of storedParentBindings) {
+      if (item?.status === "active" && item?.chatId) {
+        parentChatIds.add(String(item.chatId).trim());
+      }
+    }
+  }
+  for (const g of (guardiansRes.data || []) as Array<{ telegram_chat_id?: string | null }>) {
+    if (g.telegram_chat_id && String(g.telegram_chat_id).trim()) {
+      parentChatIds.add(String(g.telegram_chat_id).trim());
+    }
+  }
+  const isPlayerBound = Boolean(
+    clubSettings.telegram_bindings?.[player.id]?.status === "active" ||
+      ((playerTgBindingsRes.data || []) as Array<{ status?: string }>).some(
+        (b) => b.status === "active"
+      )
+  );
+
   return {
     data: {
       tokenId: tokenRow.id,
@@ -767,6 +805,12 @@ export async function getParentPortalDataAction(
         name: medTg.doctorName,
         telegramUrl: medTg.doctorTelegramUrl,
         phone: medTg.doctorPhone,
+      },
+      telegramBot: {
+        botUsername: clubTg.botUsername || null,
+        isParentBound: parentChatIds.size > 0,
+        boundParentCount: parentChatIds.size,
+        isPlayerBound,
       },
       subscription: {
         isActive: isSubActive,
@@ -1912,4 +1956,70 @@ export async function uploadParentMedicalCertificateAction(
   }
 
   return { success: true, record: msgRes.record };
+}
+
+/**
+ * Генерує одноразове deep-link посилання для підключення Telegram-бота батьками з Сімейного кабінету.
+ */
+export async function createParentTelegramConnectLinkAction(rawToken: string): Promise<{
+  success?: boolean;
+  deepLink?: string;
+  botUsername?: string;
+  error?: string;
+}> {
+  if (!rawToken || rawToken.trim().length < 16) {
+    return { error: "Недійсне посилання сімейного доступу." };
+  }
+
+  const admin = createAdminClient();
+  const tokenHash = hashToken(rawToken);
+
+  const { data: tokenRow } = await admin
+    .from("parent_portal_tokens")
+    .select("id, club_id, player_id, is_active")
+    .eq("token_hash", tokenHash)
+    .maybeSingle();
+
+  if (!tokenRow || !tokenRow.is_active) {
+    return { error: "Посилання сімейного доступу недійсне або відкликане." };
+  }
+
+  const clubId = tokenRow.club_id || DEFAULT_CLUB_ID;
+  const { botUsername } = await getClubTelegramConfig(clubId);
+  if (!botUsername) {
+    return { error: "Telegram-бот для цього клубу ще не налаштовано." };
+  }
+
+  const rawTgToken = generateTelegramBindingToken();
+  const tgTokenHash = hashParentTelegramToken(rawTgToken);
+  const expiresAt = new Date(
+    Date.now() + TELEGRAM_TOKEN_EXPIRATION_SECONDS * 1000
+  ).toISOString();
+
+  const { error: insErr } = await admin.from("player_telegram_tokens").insert({
+    player_id: tokenRow.player_id,
+    club_id: clubId,
+    token_hash: tgTokenHash,
+    expires_at: expiresAt,
+    created_by: null,
+  });
+
+  if (insErr) {
+    return { error: `Не вдалося створити посилання для Telegram: ${insErr.message}` };
+  }
+
+  await logAudit({
+    action: "issue_parent_telegram_binding_token",
+    entity: "player_telegram_tokens",
+    playerId: tokenRow.player_id,
+    clubId,
+    allowPublic: true,
+    meta: { expires_in_hours: 48 },
+  });
+
+  return {
+    success: true,
+    deepLink: buildParentTelegramDeepLink(rawTgToken, botUsername),
+    botUsername,
+  };
 }

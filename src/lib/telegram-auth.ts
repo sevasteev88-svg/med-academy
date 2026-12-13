@@ -56,6 +56,22 @@ export function buildTelegramDeepLink(rawToken: string, botUsername?: string): s
 }
 
 /**
+ * Доменно-відокремлений SHA-256 хэш токена прив'язки батьків,
+ * щоб токени батьків та футболістів у player_telegram_tokens не могли перетинатися.
+ */
+export function hashParentTelegramToken(rawToken: string): string {
+  return hashTokenSha256(`parent:${rawToken.trim()}`);
+}
+
+/**
+ * Формує deep-link для прив'язки батьків до Telegram-бота:
+ * t.me/<бот>?start=parent_<токен>
+ */
+export function buildParentTelegramDeepLink(rawToken: string, botUsername?: string): string {
+  return buildTelegramDeepLink(`parent_${rawToken.trim()}`, botUsername);
+}
+
+/**
  * Перевірка права прив'язки Telegram для гравця.
  * Вимога 5: Для гравців молодше 18 років прив'язка допустима лише за наявності згоди батьків.
  */
@@ -230,6 +246,25 @@ export function formatMorningWellnessReminder(options: MorningReminderOptions): 
     `Будь ласка, заповни коротку ранкову анкету самопочуття на сьогодні.\n` +
     `Це займе менше 1 хвилини та допоможе тренерському штабу запланувати тренувальне навантаження.\n\n` +
     `📲 Перейти до анкети:\n${options.wellnessUrl}`
+  );
+}
+
+/**
+ * Ранкове нагадування батькам гравця (< 14 років) без медичних даних та прізвищ інших гравців.
+ */
+export function formatParentMorningWellnessReminder(options: {
+  playerName?: string;
+  clubName?: string;
+  parentPortalUrl: string;
+}): string {
+  const clubPrefix = options.clubName ? ` [${options.clubName}]` : "";
+  const childPart = options.playerName ? ` для ${options.playerName}` : " для вашої дитини";
+
+  return (
+    `👨‍👩‍👦 Доброго дня!${clubPrefix}\n\n` +
+    `Нагадуємо про короткий ранковий чекін самопочуття${childPart} на сьогодні.\n` +
+    `Якщо ви або дитина ще не заповнили анкету, це займе менше 1 хвилини у Сімейному кабінеті.\n\n` +
+    `📲 Відкрити Сімейний кабінет:\n${options.parentPortalUrl}`
   );
 }
 

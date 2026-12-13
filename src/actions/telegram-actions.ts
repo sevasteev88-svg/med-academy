@@ -757,9 +757,6 @@ export async function sendDoctorRecommendationAction(params: {
     const rawDoctor = doctorName || (user as any)?.name || user.fullName;
     const docDisplayName = rawDoctor && !rawDoctor.includes("@") ? rawDoctor.trim() : "Медичний штаб";
 
-    let chatId: string | null = null;
-    let isBound = false;
-
     const { data: club } = await supabase
       .from("clubs")
       .select("id, settings")
@@ -767,32 +764,54 @@ export async function sendDoctorRecommendationAction(params: {
       .maybeSingle();
 
     const clubSettings = (club?.settings as any) || {};
+    const recipientChatIds = new Set<string>();
+
     const bindings = clubSettings.telegram_bindings || {};
-    if (bindings[playerId] && bindings[playerId].status === "active") {
-      chatId = bindings[playerId].chatId;
-      isBound = true;
+    if (bindings[playerId] && bindings[playerId].status === "active" && bindings[playerId].chatId) {
+      recipientChatIds.add(String(bindings[playerId].chatId).trim());
     }
 
-    if (!chatId) {
-      try {
-        const { data: b } = await supabase
-          .from("player_telegram_bindings")
-          .select("telegram_chat_id")
-          .eq("player_id", playerId)
-          .eq("club_id", clubId)
-          .eq("status", "active")
-          .maybeSingle();
-        if (b?.telegram_chat_id) {
-          chatId = b.telegram_chat_id;
-          isBound = true;
+    const parentBindings = clubSettings.parent_telegram_bindings?.[playerId];
+    if (Array.isArray(parentBindings)) {
+      for (const item of parentBindings) {
+        if (item?.status === "active" && item?.chatId) {
+          recipientChatIds.add(String(item.chatId).trim());
         }
-      } catch {}
+      }
     }
 
+    try {
+      const { data: bindingRows } = await supabase
+        .from("player_telegram_bindings")
+        .select("telegram_chat_id")
+        .eq("player_id", playerId)
+        .eq("club_id", clubId)
+        .eq("status", "active");
+      for (const b of bindingRows || []) {
+        if (b?.telegram_chat_id) {
+          recipientChatIds.add(String(b.telegram_chat_id).trim());
+        }
+      }
+    } catch {}
+
+    try {
+      const { data: guardianRows } = await supabase
+        .from("guardians")
+        .select("telegram_chat_id")
+        .eq("player_id", playerId)
+        .not("telegram_chat_id", "is", null);
+      for (const g of guardianRows || []) {
+        if (g?.telegram_chat_id) {
+          recipientChatIds.add(String(g.telegram_chat_id).trim());
+        }
+      }
+    } catch {}
+
+    const isBound = recipientChatIds.size > 0;
     let sentToTelegram = false;
     const medTg = await getClubMedicalTelegramConfig(clubId);
     const botToken = medTg.botToken;
-    if (chatId && botToken) {
+    if (isBound && botToken) {
       try {
         const contactBlock =
           (medTg.doctorPhone ? `📞 *Телефон лікаря:* \`${medTg.doctorPhone}\`\n` : "") +
@@ -808,31 +827,37 @@ export async function sendDoctorRecommendationAction(params: {
           `Будь на зв’язку та дотримуйся рекомендацій!\n` +
           `_(Ви також можете відповісти текстом прямо сюди в чат-бот — лікар побачить вашу відповідь у медичній картці)_`;
 
-        const payload: Record<string, any> = {
-          chat_id: chatId,
-          text: messageText,
-          parse_mode: "Markdown",
-        };
-        if (medTg.doctorTelegramUrl) {
-          payload.reply_markup = {
-            inline_keyboard: [
-              [
-                {
-                  text: "💬 Написати лікарю в Telegram",
-                  url: medTg.doctorTelegramUrl,
-                },
-              ],
-            ],
+        for (const chatId of recipientChatIds) {
+          const payload: Record<string, any> = {
+            chat_id: chatId,
+            text: messageText,
+            parse_mode: "Markdown",
           };
-        }
+          if (medTg.doctorTelegramUrl) {
+            payload.reply_markup = {
+              inline_keyboard: [
+                [
+                  {
+                    text: "💬 Написати лікарю в Telegram",
+                    url: medTg.doctorTelegramUrl,
+                  },
+                ],
+              ],
+            };
+          }
 
-        const tgRes = await fetch(`https://api.telegram.org/bot${botToken}/sendMessage`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(payload),
-        });
-        const tgData = await tgRes.json();
-        sentToTelegram = Boolean(tgData.ok);
+          try {
+            const tgRes = await fetch(`https://api.telegram.org/bot${botToken}/sendMessage`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify(payload),
+            });
+            const tgData = await tgRes.json();
+            if (tgData?.ok) {
+              sentToTelegram = true;
+            }
+          } catch {}
+        }
       } catch {}
     }
 

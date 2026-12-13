@@ -1,9 +1,24 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createAdminClient } from "@/utils/supabase/admin";
+import { DEFAULT_CLUB_ID } from "@/lib/auth";
 import { sendMorningWellnessRemindersInternal } from "@/lib/telegram-reminders-server";
 import { verifyTimingSafeSecret } from "@/lib/server-secrets";
 
 export const dynamic = "force-dynamic";
+
+function getPublicAppUrl(): string {
+  const envAppUrl = process.env.NEXT_PUBLIC_APP_URL || "";
+  const vercelProd = process.env.VERCEL_PROJECT_PRODUCTION_URL || "";
+  const vercelUrl = process.env.VERCEL_URL || "";
+  const isLocal = (u: string) => u.includes("localhost") || u.includes("127.0.0.1");
+  const raw =
+    (envAppUrl && !(process.env.VERCEL && isLocal(envAppUrl)) ? envAppUrl : "") ||
+    vercelProd ||
+    vercelUrl ||
+    envAppUrl;
+  if (!raw) return "https://med-academy-alpha.vercel.app";
+  return raw.startsWith("http") ? raw.replace(/\/$/, "") : `https://${raw.replace(/\/$/, "")}`;
+}
 
 export async function GET(req: NextRequest) {
   try {
@@ -21,31 +36,62 @@ export async function GET(req: NextRequest) {
     }
 
     const supabase = createAdminClient();
+    const baseUrl = getPublicAppUrl();
 
-    // 2. Знаходимо команду U19 (або Ю19)
-    const { data: teams } = await supabase
-      .from("teams")
-      .select("id, name");
+    // 2. Отримуємо всі клуби з налаштованим Telegram-ботом
+    const { data: clubs } = await supabase
+      .from("clubs")
+      .select("id, name, settings");
 
-    const u19Team = (teams || []).find(
-      (t) =>
-        t.name.toLowerCase().includes("u19") ||
-        t.name.toLowerCase().includes("ю19") ||
-        t.name.toLowerCase().includes("u-19")
-    );
-
-    // 3. Відправляємо нагадування (лише тим, хто ще не заповнив анкету)
-    const res = await sendMorningWellnessRemindersInternal({
-      teamId: u19Team?.id,
+    const configuredClubs = (clubs || []).filter((c: any) => {
+      const hasClubBot = Boolean(c.settings?.telegram?.encrypted_token);
+      const isDefaultWithEnvBot =
+        c.id === DEFAULT_CLUB_ID && Boolean(process.env.TELEGRAM_BOT_TOKEN);
+      return hasClubBot || isDefaultWithEnvBot;
     });
+
+    const results: Array<{
+      clubId: string;
+      clubName: string;
+      sentCount: number;
+      skippedCount: number;
+      unboundCount: number;
+      message?: string;
+    }> = [];
+
+    let totalSent = 0;
+    let totalSkipped = 0;
+    let totalUnbound = 0;
+
+    // 3. Відправляємо нагадування по кожному клубу (окремо для ізоляції ботів)
+    for (const club of configuredClubs) {
+      const res = await sendMorningWellnessRemindersInternal({
+        clubId: club.id,
+        baseUrl,
+      });
+      const sentCount = res.sentCount || 0;
+      const skippedCount = res.skippedCount || 0;
+      const unboundCount = res.unboundCount || 0;
+      totalSent += sentCount;
+      totalSkipped += skippedCount;
+      totalUnbound += unboundCount;
+      results.push({
+        clubId: club.id,
+        clubName: club.name || "Клуб",
+        sentCount,
+        skippedCount,
+        unboundCount,
+        message: res.message,
+      });
+    }
 
     return NextResponse.json({
       success: true,
-      team: u19Team ? u19Team.name : "Усі команди",
-      teamId: u19Team?.id || null,
-      sentCount: res.sentCount || 0,
-      skippedCount: res.skippedCount || 0,
-      message: res.message || "Нагадування успішно опрацьовано",
+      clubsProcessed: configuredClubs.length,
+      sentCount: totalSent,
+      skippedCount: totalSkipped,
+      unboundCount: totalUnbound,
+      results,
     });
   } catch (error: any) {
     return NextResponse.json(

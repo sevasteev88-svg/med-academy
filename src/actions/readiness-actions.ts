@@ -460,16 +460,33 @@ export async function acknowledgeReadinessAction(input: {
 
   // 4. Надсилаємо сповіщення гравцю в Telegram (якщо прив'язаний бот)
   try {
-    const { data: binding } = await supabase
-      .from("player_telegram_bindings")
-      .select("telegram_chat_id, status")
-      .eq("player_id", input.playerId)
-      .eq("club_id", clubId)
-      .eq("status", "active")
-      .maybeSingle();
+    const [{ data: bindings }, { data: clubRow }, { botToken }] = await Promise.all([
+      supabase
+        .from("player_telegram_bindings")
+        .select("telegram_chat_id, status")
+        .eq("player_id", input.playerId)
+        .eq("club_id", clubId)
+        .eq("status", "active"),
+      supabase
+        .from("clubs")
+        .select("settings")
+        .eq("id", clubId)
+        .maybeSingle(),
+      getClubTelegramConfig(clubId),
+    ]);
 
-    const { botToken } = await getClubTelegramConfig(clubId);
-    if (binding?.telegram_chat_id && botToken) {
+    const chatIds = new Set<string>();
+    const clubTgBinding = (clubRow as any)?.settings?.telegram_bindings?.[input.playerId];
+    if (clubTgBinding?.status === "active" && clubTgBinding?.chatId) {
+      chatIds.add(String(clubTgBinding.chatId).trim());
+    }
+    for (const b of bindings || []) {
+      if (b?.telegram_chat_id) {
+        chatIds.add(String(b.telegram_chat_id).trim());
+      }
+    }
+
+    if (chatIds.size > 0 && botToken) {
       const parts = targetDate.split("-");
       const formattedDate = parts.length === 3 ? `${parts[2]}.${parts[1]}.${parts[0]}` : targetDate;
       const msg =
@@ -477,16 +494,18 @@ export async function acknowledgeReadinessAction(input: {
         `Медичний штаб (${staffName}) переглянув(ла) ваш звіт за *${formattedDate}* та взяв(ла) його до уваги.\n\n` +
         `Дякуємо за регулярність! Гарного та продуктивного тренування! ⚽`;
 
-      await fetch(`https://api.telegram.org/bot${botToken}/sendMessage`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          chat_id: binding.telegram_chat_id,
-          text: msg,
-          parse_mode: "Markdown",
-        }),
-        signal: AbortSignal.timeout(15000),
-      });
+      for (const chatId of chatIds) {
+        await fetch(`https://api.telegram.org/bot${botToken}/sendMessage`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            chat_id: chatId,
+            text: msg,
+            parse_mode: "Markdown",
+          }),
+          signal: AbortSignal.timeout(15000),
+        });
+      }
     }
   } catch (tgErr) {
     console.warn("Could not send Telegram notification on acknowledge:", tgErr);

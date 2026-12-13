@@ -35,6 +35,15 @@ import {
   getClubMedicalTelegramConfig,
   sendClubMedicalChatAlert,
 } from "@/lib/medical-telegram";
+import { getClubTelegramConfig } from "@/lib/club-telegram";
+import { getPlayerConsentSummary } from "@/lib/consents";
+import {
+  buildTelegramDeepLink,
+  checkTelegramEligibility,
+  generateTelegramBindingToken,
+  hashTokenSha256,
+  TELEGRAM_TOKEN_EXPIRATION_SECONDS,
+} from "@/lib/telegram-auth";
 
 /**
  * Отримує або ініціалізує portal_token для гравця (викликається сервером або лікарем).
@@ -661,7 +670,29 @@ export async function getAuthorizedPlayerCabinetData() {
     }
   } catch {}
 
-  const medTg = await getClubMedicalTelegramConfig((player as any).club_id);
+  const playerClubId = (player as any).club_id || DEFAULT_CLUB_ID;
+  const [medTg, clubTg, consentSummary, clubRowRes, tgBindingsRes] = await Promise.all([
+    getClubMedicalTelegramConfig(playerClubId),
+    getClubTelegramConfig(playerClubId),
+    getPlayerConsentSummary(player.id, undefined, playerClubId),
+    supabase.from("clubs").select("settings").eq("id", playerClubId).maybeSingle(),
+    supabase
+      .from("player_telegram_bindings")
+      .select("id")
+      .eq("player_id", player.id)
+      .eq("club_id", playerClubId)
+      .eq("status", "active")
+      .limit(1),
+  ]);
+
+  const clubBindings = ((clubRowRes.data as any)?.settings?.telegram_bindings || {}) as Record<string, any>;
+  const isPlayerTgBound = Boolean(
+    clubBindings[player.id]?.status === "active" ||
+      (tgBindingsRes.data && tgBindingsRes.data.length > 0)
+  );
+  const hasDataConsent =
+    !consentSummary.isMinor ||
+    consentSummary.scopes["data_processing"]?.status === "granted";
 
   return {
     success: true,
@@ -686,6 +717,11 @@ export async function getAuthorizedPlayerCabinetData() {
         name: medTg.doctorName,
         telegramUrl: medTg.doctorTelegramUrl,
         phone: medTg.doctorPhone,
+      },
+      telegramBot: {
+        botUsername: clubTg.botUsername || null,
+        isBound: isPlayerTgBound,
+        needsParentConsent: !hasDataConsent,
       },
     },
   };
@@ -1104,4 +1140,85 @@ export async function saveDoctorInstructionAction({
   revalidatePath(`/players/${playerId}`);
   revalidatePath("/rehab-portal");
   return { success: true };
+}
+
+/**
+ * Генерує одноразове deep-link посилання для самостійного підключення Telegram-бота з кабінету гравця.
+ */
+export async function createPlayerSelfTelegramConnectLinkAction(): Promise<{
+  success?: boolean;
+  deepLink?: string;
+  botUsername?: string;
+  error?: string;
+}> {
+  const session = await getPlayerSession();
+  if (!session?.playerId) {
+    return { error: "Сесія не активна. Увійдіть у кабінет повторно." };
+  }
+
+  const supabase = createAdminClient();
+  const { data: player } = await supabase
+    .from("players")
+    .select("id, date_of_birth, club_id")
+    .eq("id", session.playerId)
+    .maybeSingle();
+
+  if (!player) {
+    return { error: "Профіль гравця не знайдено." };
+  }
+
+  const clubId = player.club_id || DEFAULT_CLUB_ID;
+  const consentSummary = await getPlayerConsentSummary(player.id, undefined, clubId);
+  const eligibility = checkTelegramEligibility({
+    id: player.id,
+    date_of_birth: player.date_of_birth,
+    hasParentConsent:
+      !consentSummary.isMinor ||
+      consentSummary.scopes["data_processing"]?.status === "granted",
+  });
+
+  if (!eligibility.eligible) {
+    return {
+      error:
+        "Спочатку батьки мають підписати згоду на обробку даних у Сімейному кабінеті.",
+    };
+  }
+
+  const { botUsername } = await getClubTelegramConfig(clubId);
+  if (!botUsername) {
+    return { error: "Telegram-бот для цього клубу ще не налаштовано." };
+  }
+
+  const rawToken = generateTelegramBindingToken();
+  const tokenHash = hashTokenSha256(rawToken);
+  const expiresAt = new Date(
+    Date.now() + TELEGRAM_TOKEN_EXPIRATION_SECONDS * 1000
+  ).toISOString();
+
+  const { error: insErr } = await supabase.from("player_telegram_tokens").insert({
+    player_id: player.id,
+    club_id: clubId,
+    token_hash: tokenHash,
+    expires_at: expiresAt,
+    created_by: null,
+  });
+
+  if (insErr) {
+    return { error: `Не вдалося створити посилання для Telegram: ${insErr.message}` };
+  }
+
+  await logAudit({
+    action: "issue_player_self_telegram_binding_token",
+    entity: "player_telegram_tokens",
+    playerId: player.id,
+    clubId,
+    allowPublic: true,
+    meta: { expires_in_hours: 48 },
+  });
+
+  return {
+    success: true,
+    deepLink: buildTelegramDeepLink(rawToken, botUsername),
+    botUsername,
+  };
 }

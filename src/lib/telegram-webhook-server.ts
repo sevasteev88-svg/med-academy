@@ -4,9 +4,10 @@ import { DEFAULT_CLUB_ID } from "@/lib/auth";
 import { getPlayerConsentSummary } from "@/lib/consents";
 import { logAudit } from "@/lib/audit";
 import { getClubTelegramConfig } from "@/lib/club-telegram";
-import { getClubMedicalTelegramConfig } from "@/lib/medical-telegram";
+import { getClubMedicalTelegramConfig, escapeTelegramHtml, sendClubMedicalChatAlert } from "@/lib/medical-telegram";
 import {
   hashTokenSha256,
+  hashParentTelegramToken,
   checkTelegramEligibility,
   unlinkTelegramByChatIdInMemory,
   memoryTelegramTokens,
@@ -242,6 +243,152 @@ export async function processTelegramWebhookUpdate(
         return { success: true };
       }
 
+      // ПРИВ'ЯЗКА БАТЬКІВ (/start parent_<token>)
+      if (rawToken.startsWith("parent_")) {
+        const actualParentToken = rawToken.replace(/^parent_/, "").trim();
+        const tokenHash = hashParentTelegramToken(actualParentToken);
+        const nowIso = new Date().toISOString();
+
+        const { data: tokenRecord } = await supabase
+          .from("player_telegram_tokens")
+          .select("*, players ( id, first_name, last_name, club_id )")
+          .eq("token_hash", tokenHash)
+          .maybeSingle();
+
+        let playerId: string | undefined = tokenRecord?.player_id;
+        const playerName = tokenRecord
+          ? `${(tokenRecord as any)?.players?.last_name || ""} ${(tokenRecord as any)?.players?.first_name || ""}`.trim()
+          : "";
+        let resolvedClubId =
+          overrideClubId ||
+          tokenRecord?.club_id ||
+          (tokenRecord as any)?.players?.club_id ||
+          DEFAULT_CLUB_ID;
+
+        if (!playerId) {
+          const memToken = memoryTelegramTokens.get(tokenHash);
+          if (!memToken) {
+            const failMsg =
+              "❌ Недійсний або прострочений токен прив'язки. Натисніть кнопку підключення у Сімейному кабінеті ще раз.";
+            await reply(failMsg);
+            return { success: false, replyText: failMsg };
+          }
+          if (memToken.used_at) {
+            const usedMsg = "⚠️ Це посилання для прив'язки вже було використано. Згенеруйте нове в Сімейному кабінеті.";
+            await reply(usedMsg);
+            return { success: false, replyText: usedMsg };
+          }
+          if (new Date() > new Date(memToken.expires_at)) {
+            const expMsg = "⏳ Термін дії посилання минув. Натисніть кнопку підключення в Сімейному кабінеті ще раз.";
+            await reply(expMsg);
+            return { success: false, replyText: expMsg };
+          }
+          if (overrideClubId && memToken.club_id && memToken.club_id !== overrideClubId) {
+            await reply("❌ Це посилання належить іншому клубу. Відкрийте бота вашого клубу.");
+            return { success: false, replyText: "Cross-club token mismatch" };
+          }
+          playerId = memToken.player_id;
+          resolvedClubId = overrideClubId || memToken.club_id || resolvedClubId;
+        } else if (tokenRecord) {
+          if (overrideClubId && tokenRecord.club_id && tokenRecord.club_id !== overrideClubId) {
+            await reply("❌ Це посилання належить іншому клубу. Відкрийте бота вашого клубу.");
+            return { success: false, replyText: "Cross-club token mismatch" };
+          }
+          if (tokenRecord.used_at) {
+            const usedMsg = "⚠️ Це посилання для прив'язки вже було використано. Згенеруйте нове в Сімейному кабінеті.";
+            await reply(usedMsg);
+            return { success: false, replyText: usedMsg };
+          }
+          if (new Date() > new Date(tokenRecord.expires_at)) {
+            const expMsg = "⏳ Термін дії посилання минув. Натисніть кнопку підключення в Сімейному кабінеті ще раз.";
+            await reply(expMsg);
+            return { success: false, replyText: expMsg };
+          }
+        }
+
+        await supabase
+          .from("player_telegram_tokens")
+          .update({ used_at: nowIso })
+          .eq("token_hash", tokenHash);
+
+        const mem = memoryTelegramTokens.get(tokenHash);
+        if (mem) mem.used_at = nowIso;
+
+        // Зберігаємо прив'язку батьків у clubs.settings.parent_telegram_bindings (масив по playerId — підтримує обох батьків)
+        try {
+          const { data: latestClub } = await supabase
+            .from("clubs")
+            .select("id, settings")
+            .eq("id", resolvedClubId)
+            .maybeSingle();
+
+          if (latestClub) {
+            const s = (latestClub.settings as any) || {};
+            const pBindings = { ...(s.parent_telegram_bindings || {}) };
+            const existingList: any[] = Array.isArray(pBindings[playerId!])
+              ? [...pBindings[playerId!]]
+              : [];
+            const idx = existingList.findIndex(
+              (item) => String(item?.chatId || "").trim() === chatId
+            );
+            const entry = {
+              chatId,
+              username,
+              boundAt: nowIso,
+              status: "active",
+            };
+            if (idx >= 0) {
+              existingList[idx] = entry;
+            } else {
+              existingList.push(entry);
+            }
+            pBindings[playerId!] = existingList;
+
+            await supabase
+              .from("clubs")
+              .update({
+                settings: {
+                  ...s,
+                  parent_telegram_bindings: pBindings,
+                },
+              })
+              .eq("id", latestClub.id);
+          }
+        } catch {}
+
+        // Оновлюємо telegram_chat_id у основного законного представника (guardians), щоб працювали нагадування по підписці
+        try {
+          const { data: primaryGuardian } = await supabase
+            .from("guardians")
+            .select("id")
+            .eq("player_id", playerId!)
+            .order("is_primary", { ascending: false })
+            .order("created_at", { ascending: true })
+            .limit(1)
+            .maybeSingle();
+
+          if (primaryGuardian?.id) {
+            await supabase
+              .from("guardians")
+              .update({ telegram_chat_id: chatId })
+              .eq("id", primaryGuardian.id);
+          }
+        } catch {}
+
+        const parentSuccessMsg =
+          `✅ *Вітаємо! Сімейний Telegram-бот підключено.*\n\n` +
+          `👤 Гравець: *${playerName || "ваш спортсмен"}*\n\n` +
+          `Тут ви будете отримувати:\n` +
+          `• персональні рекомендації спортивного лікаря;\n` +
+          `• делікатні нагадування про ранковий чекін (для гравців до 14 років);\n` +
+          `• сповіщення щодо підписки.\n\n` +
+          `Ви також можете написати сюди текстове повідомлення — лікар побачить його в системі.\n` +
+          `Щоб відписатися будь-коли, надішліть /stop.`;
+
+        await reply(parentSuccessMsg);
+        return { success: true, replyText: parentSuccessMsg };
+      }
+
       // ПРИВ'ЯЗКА ФУТБОЛІСТА
       const tokenHash = hashTokenSha256(rawToken);
       const nowIso = new Date().toISOString();
@@ -309,6 +456,10 @@ export async function processTelegramWebhookUpdate(
         playerId = memToken.player_id;
         resolvedClubId = overrideClubId || memToken.club_id || resolvedClubId;
       } else if (tokenRecord) {
+        if (overrideClubId && tokenRecord.club_id && tokenRecord.club_id !== overrideClubId) {
+          await reply("❌ Це посилання належить іншому клубу. Відкрийте бота вашого клубу.");
+          return { success: false, replyText: "Cross-club token mismatch" };
+        }
         if (tokenRecord.used_at) {
           const usedMsg = "⚠️ Цей одноразовий токен вже був використаний.";
           await reply(usedMsg);
@@ -425,11 +576,68 @@ export async function processTelegramWebhookUpdate(
         .eq("telegram_chat_id", chatId)
         .eq("status", "active");
 
+      try {
+        await supabase
+          .from("guardians")
+          .update({ telegram_chat_id: null })
+          .eq("club_id", scopedClubId)
+          .eq("telegram_chat_id", chatId);
+      } catch {}
+
+      try {
+        const { data: clubRow } = await supabase
+          .from("clubs")
+          .select("id, settings")
+          .eq("id", scopedClubId)
+          .maybeSingle();
+
+        if (clubRow) {
+          const s = (clubRow.settings as any) || {};
+          let changed = false;
+
+          const tBindings = { ...(s.telegram_bindings || {}) };
+          for (const [pId, b] of Object.entries(tBindings)) {
+            if (
+              String((b as any)?.chatId || "").trim() === chatId &&
+              (b as any)?.status === "active"
+            ) {
+              tBindings[pId] = { ...(b as any), status: "unlinked", unlinkedAt: nowIso };
+              changed = true;
+            }
+          }
+
+          const pBindings = { ...(s.parent_telegram_bindings || {}) };
+          for (const [pId, arr] of Object.entries(pBindings)) {
+            if (!Array.isArray(arr)) continue;
+            pBindings[pId] = arr.map((item: any) => {
+              if (String(item?.chatId || "").trim() === chatId && item?.status === "active") {
+                changed = true;
+                return { ...item, status: "unlinked", unlinkedAt: nowIso };
+              }
+              return item;
+            });
+          }
+
+          if (changed) {
+            await supabase
+              .from("clubs")
+              .update({
+                settings: {
+                  ...s,
+                  telegram_bindings: tBindings,
+                  parent_telegram_bindings: pBindings,
+                },
+              })
+              .eq("id", clubRow.id);
+          }
+        }
+      } catch {}
+
       unlinkTelegramByChatIdInMemory(chatId);
 
       const unlinkedMsg =
         "🔕 *Прив'язку успішно скасовано.*\n\n" +
-        "Ви більше не отримуватимете ранкові сповіщення. Щоб відновити прив'язку, відскануйте новий QR-код у вашому кабінеті.";
+        "Ви більше не отримуватимете сповіщення. Щоб відновити прив'язку, натисніть кнопку підключення у вашому кабінеті.";
 
       await reply(unlinkedMsg);
       return { success: true, replyText: unlinkedMsg };
@@ -470,24 +678,84 @@ export async function processTelegramWebhookUpdate(
 
     // 3. Команда статусу: /status
     if (text === "/status") {
-      let active = false;
+      let playerActive = false;
+      let parentActive = false;
+
       for (const b of memoryTelegramBindings.values()) {
-        if (b.telegram_chat_id === chatId && b.status === "active") {
-          active = true;
+        if (String(b.telegram_chat_id).trim() === chatId && b.status === "active") {
+          playerActive = true;
           break;
         }
       }
-      const statusMsg = active
-        ? "🟢 Ваш Telegram успішно підключено до системи клубу."
-        : "⚪ У вас немає активної прив'язки до гравця.";
+
+      if (!playerActive) {
+        try {
+          const { data: pb } = await supabase
+            .from("player_telegram_bindings")
+            .select("id")
+            .eq("club_id", scopedClubId)
+            .eq("telegram_chat_id", chatId)
+            .eq("status", "active")
+            .limit(1);
+          if (pb && pb.length > 0) playerActive = true;
+        } catch {}
+      }
+
+      try {
+        const { data: clubRow } = await supabase
+          .from("clubs")
+          .select("settings")
+          .eq("id", scopedClubId)
+          .maybeSingle();
+        const s = (clubRow?.settings as any) || {};
+        if (!playerActive) {
+          for (const b of Object.values(s.telegram_bindings || {})) {
+            if (String((b as any)?.chatId || "").trim() === chatId && (b as any)?.status === "active") {
+              playerActive = true;
+              break;
+            }
+          }
+        }
+        for (const arr of Object.values(s.parent_telegram_bindings || {})) {
+          if (
+            Array.isArray(arr) &&
+            arr.some((item: any) => String(item?.chatId || "").trim() === chatId && item?.status === "active")
+          ) {
+            parentActive = true;
+            break;
+          }
+        }
+      } catch {}
+
+      if (!parentActive) {
+        try {
+          const { data: gRow } = await supabase
+            .from("guardians")
+            .select("id")
+            .eq("club_id", scopedClubId)
+            .eq("telegram_chat_id", chatId)
+            .limit(1);
+          if (gRow && gRow.length > 0) parentActive = true;
+        } catch {}
+      }
+
+      const statusMsg =
+        playerActive && parentActive
+          ? "🟢 Ваш Telegram підключено до кабінету гравця та Сімейного кабінету батьків."
+          : playerActive
+          ? "🟢 Ваш Telegram успішно підключено до профілю гравця."
+          : parentActive
+          ? "🟢 Ваш Telegram успішно підключено до Сімейного кабінету батьків."
+          : "⚪ У вас немає активної прив'язки. Натисніть кнопку «Підключити Telegram-бота» у вашому кабінеті.";
       await reply(statusMsg);
       return { success: true, replyText: statusMsg };
     }
 
-    // 4. Вільне повідомлення / відповідь гравця лікарю
+    // 4. Вільне повідомлення / відповідь гравця або батьків лікарю
     const nowIso = new Date().toISOString();
     let boundPlayerId: string | null = null;
     let boundClubId: string = overrideClubId || DEFAULT_CLUB_ID;
+    let isParentSender = false;
 
     // 4a. Пошук у таблиці player_telegram_bindings (мультиклубний пріоритет)
     try {
@@ -499,14 +767,14 @@ export async function processTelegramWebhookUpdate(
       if (overrideClubId) {
         bQuery = bQuery.eq("club_id", overrideClubId);
       }
-      const { data: bRow } = await bQuery.maybeSingle();
+      const { data: bRow } = await bQuery.limit(1).maybeSingle();
       if (bRow?.player_id) {
         boundPlayerId = bRow.player_id;
         if (bRow.club_id) boundClubId = bRow.club_id;
       }
     } catch {}
 
-    // 4b. Пошук у clubs.settings.telegram_bindings
+    // 4b. Пошук у clubs.settings.telegram_bindings та clubs.settings.parent_telegram_bindings
     const { data: club } = await supabase
       .from("clubs")
       .select("id, settings")
@@ -538,10 +806,47 @@ export async function processTelegramWebhookUpdate(
       }
     }
 
+    // 4d. Пошук серед прив'язаних батьків (clubs.settings.parent_telegram_bindings або guardians)
+    if (!boundPlayerId) {
+      const pBindings = clubSettings.parent_telegram_bindings || {};
+      for (const [pId, arr] of Object.entries(pBindings)) {
+        if (
+          Array.isArray(arr) &&
+          arr.some(
+            (item: any) =>
+              String(item?.chatId || "").trim() === String(chatId).trim() &&
+              item?.status === "active"
+          )
+        ) {
+          boundPlayerId = pId;
+          isParentSender = true;
+          break;
+        }
+      }
+    }
+
+    if (!boundPlayerId) {
+      try {
+        let gQuery = supabase
+          .from("guardians")
+          .select("player_id, club_id")
+          .eq("telegram_chat_id", String(chatId).trim());
+        if (overrideClubId) {
+          gQuery = gQuery.eq("club_id", overrideClubId);
+        }
+        const { data: gRow } = await gQuery.limit(1).maybeSingle();
+        if (gRow?.player_id) {
+          boundPlayerId = gRow.player_id;
+          if (gRow.club_id) boundClubId = gRow.club_id;
+          isParentSender = true;
+        }
+      } catch {}
+    }
+
     if (!boundPlayerId) {
       const notBoundMsg =
         "ℹ️ Ваш акаунт Telegram ще не прив'язано до медичної картки гравця.\n\n" +
-        "Будь ласка, зверніться до лікаря клубу або відскануйте персональний QR-код для прив'язки.";
+        "Будь ласка, натисніть кнопку «Підключити Telegram-бота» у кабінеті гравця або в Сімейному кабінеті батьків.";
       await reply(notBoundMsg);
       return { success: true, replyText: notBoundMsg };
     }
@@ -556,8 +861,44 @@ export async function processTelegramWebhookUpdate(
       text,
       receivedAt: nowIso,
       source: "telegram" as const,
-      username: username ? `@${username}` : null,
+      username: isParentSender
+        ? username
+          ? `@${username} (батьки)`
+          : "Батьки"
+        : username
+        ? `@${username}`
+        : null,
     };
+
+    if (isParentSender) {
+      try {
+        await supabase.from("parent_messages").insert({
+          club_id: club?.id || boundClubId,
+          player_id: boundPlayerId,
+          category: "question",
+          message: text,
+          is_read_by_staff: false,
+        });
+      } catch {}
+
+      try {
+        const { data: pl } = await supabase
+          .from("players")
+          .select("first_name, last_name, teams(name)")
+          .eq("id", boundPlayerId)
+          .maybeSingle();
+        const pLabel = pl ? `${pl.last_name} ${pl.first_name}`.trim() : "Гравець";
+        const tLabel = (pl as any)?.teams?.name || "";
+        await sendClubMedicalChatAlert({
+          clubId: club?.id || boundClubId,
+          playerId: boundPlayerId,
+          htmlText:
+            `💬 <b>Повідомлення від батьків у Telegram-боті</b>\n` +
+            `👤 <b>${escapeTelegramHtml(pLabel)}</b>${tLabel ? ` (${escapeTelegramHtml(tLabel)})` : ""}\n\n` +
+            `«${escapeTelegramHtml(text)}»`,
+        });
+      } catch {}
+    }
 
     const existingReplies = Array.isArray(todayRec.replies) ? [...todayRec.replies] : [];
     existingReplies.push(replyItem);
