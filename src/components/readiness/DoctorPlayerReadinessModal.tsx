@@ -1060,10 +1060,12 @@ export function DoctorPlayerReadinessModal({
               )}
             </h4>
 
-            {/* ОБОВ'ЯЗКОВА ПОЗНАЧКА «Дані внесені гравцем, не перевірені» */}
-            <span className="text-[10px] font-medium text-amber-400/90 bg-amber-500/10 px-2.5 py-0.5 rounded-full border border-amber-500/25">
-              ⚠️ {WEARABLES_DISCLAIMER_TEXT}
-            </span>
+            {/* ОБОВ'ЯЗКОВА ПОЗНАЧКА «Дані внесені гравцем, не перевірені» — тільки коли є внесені дані */}
+            {wearables && (
+              <span className="text-[10px] font-medium text-amber-400/90 bg-amber-500/10 px-2.5 py-0.5 rounded-full border border-amber-500/25">
+                ⚠️ {WEARABLES_DISCLAIMER_TEXT}
+              </span>
+            )}
           </div>
 
           {wearables ? (
