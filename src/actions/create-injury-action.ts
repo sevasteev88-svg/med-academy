@@ -60,6 +60,27 @@ async function insertInjury(input: CreateInjuryInput) {
     }
   }
 
+  // Захист від дублікатів при повторному надсиланні під час проблем із мережею
+  const twoMinutesAgo = new Date(Date.now() - 2 * 60 * 1000).toISOString();
+  const { data: recentDuplicate } = await supabase
+    .from("injuries")
+    .select("*")
+    .eq("club_id", auth.user.clubId)
+    .eq("player_id", input.playerId)
+    .eq("injury_type", input.injuryType)
+    .eq("location", input.location)
+    .eq("side", input.side)
+    .eq("date_of_injury", input.dateOfInjury)
+    .eq("status", "active")
+    .gte("created_at", twoMinutesAgo)
+    .order("created_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+
+  if (recentDuplicate) {
+    return { data: recentDuplicate };
+  }
+
   // Якщо створює тренер, фіксуємо це в описі або метаданих
   const isCoachAuthor = auth.user.role === "coach";
   let finalDescription = input.description?.trim() || "";

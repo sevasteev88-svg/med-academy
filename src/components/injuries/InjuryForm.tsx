@@ -319,6 +319,7 @@ export default function InjuryForm({
   }, [dateOfInjury, expectedReturnDate]);
 
   const handleSubmit = async () => {
+    if (loading) return;
     if (!location) {
       setError("Оберіть локалізацію травми");
       return;

@@ -5,6 +5,7 @@
 
 import { notFound } from "next/navigation";
 import { createClient } from "@/utils/supabase/server";
+import { getCurrentUser, isDoctor } from "@/lib/auth";
 import Link from "next/link";
 import { LOCATION_UA, INJURY_TYPE_UA, SEVERITY_UA, STATUS_UA, MECHANISM_UA, SIDE_UA, EXAM_GRADE_UA, ROM_GRADE_UA, MUSCLE_TONE_UA, ONSET_UA, OCCURRENCE_UA } from "@/lib/constants";
 import { getInjuryUefaSeverityInfo } from "@/lib/uefa-severity";
@@ -61,7 +62,8 @@ function SectionLabel({ children }: { children: React.ReactNode }) {
 
 export default async function InjuryDetailPage({ params }: Props) {
   const { id } = await params;
-  const supabase = await createClient();
+  const [supabase, currentUser] = await Promise.all([createClient(), getCurrentUser()]);
+  const canDelete = Boolean(currentUser && isDoctor(currentUser.role));
 
   const [injuryRes, examsRes, logsRes, treatmentsRes, concussionsRes, lsiRes, clearanceRes, attachmentsRes] = await Promise.all([
     supabase
@@ -573,6 +575,8 @@ export default async function InjuryDetailPage({ params }: Props) {
           </Link>
           <InjuryStatusActions
             injuryId={id}
+            playerId={injury.player_id}
+            canDelete={canDelete}
             status={injury.status}
             actualReturnDate={injury.actual_return_date}
             variant="bottom"

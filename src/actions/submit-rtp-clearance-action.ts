@@ -10,8 +10,6 @@ import {
   type RtpProfileId,
 } from "@/lib/rtp-profiles";
 
-export type { RtpCriteriaState, RtpProfileId };
-
 export async function submitRtpClearanceAction(
   injuryId: string,
   criteria: RtpCriteriaState,

@@ -106,6 +106,33 @@ export async function syncOfflineBatchAction(
             });
           }
         } else {
+          // Захист від дубліката: якщо онлайн-запит встиг створити травму перед збоєм мережі
+          const parsedTs = Date.parse(item.client_timestamp);
+          const refMs = Number.isFinite(parsedTs) ? parsedTs : Date.now();
+          const windowStart = new Date(refMs - 5 * 60 * 1000).toISOString();
+          const windowEnd = new Date(refMs + 5 * 60 * 1000).toISOString();
+
+          const { data: nearbyDuplicate } = await supabase
+            .from("injuries")
+            .select("id")
+            .eq("club_id", user.clubId)
+            .eq("player_id", targetPlayerId)
+            .eq("injury_type", payload.injury_type)
+            .eq("location", payload.location)
+            .eq("side", payload.side)
+            .eq("date_of_injury", payload.date_of_injury)
+            .eq("status", "active")
+            .gte("created_at", windowStart)
+            .lte("created_at", windowEnd)
+            .limit(1)
+            .maybeSingle();
+
+          if (nearbyDuplicate) {
+            succeeded++;
+            details.push({ id: item.id, type: "injury", success: true });
+            continue;
+          }
+
           // Новий запис травми
           await supabase.from("injuries").insert({
             ...payload,

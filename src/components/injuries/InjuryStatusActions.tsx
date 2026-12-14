@@ -3,11 +3,14 @@
 import { useState, useEffect, useTransition } from "react";
 import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
-import { CheckCircle2, RotateCcw, Calendar, Loader2, X } from "lucide-react";
+import { CheckCircle2, RotateCcw, Calendar, Loader2, X, Trash2 } from "lucide-react";
 import { updateInjuryStatusAction } from "@/actions/update-injury-status-action";
+import { deleteInjuryAction } from "@/actions/delete-injury-action";
 
 interface Props {
   injuryId: string;
+  playerId?: string;
+  canDelete?: boolean;
   status: string;
   actualReturnDate?: string | null;
   variant?: "hero" | "bottom";
@@ -15,6 +18,8 @@ interface Props {
 
 export default function InjuryStatusActions({
   injuryId,
+  playerId,
+  canDelete = false,
   status,
   actualReturnDate,
   variant = "hero",
@@ -23,10 +28,12 @@ export default function InjuryStatusActions({
   const [mounted, setMounted] = useState(false);
   const [isPending, startTransition] = useTransition();
   const [showModal, setShowModal] = useState(false);
+  const [showDeleteModal, setShowDeleteModal] = useState(false);
   const [returnDate, setReturnDate] = useState(
     () => new Date().toISOString().split("T")[0]
   );
   const [error, setError] = useState<string | null>(null);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
 
   useEffect(() => {
     setMounted(true);
@@ -55,6 +62,21 @@ export default function InjuryStatusActions({
       if (res?.error) {
         setError(res.error);
       } else {
+        router.refresh();
+      }
+    });
+  };
+
+  const handleDelete = () => {
+    if (!playerId) return;
+    setDeleteError(null);
+    startTransition(async () => {
+      const res = await deleteInjuryAction(injuryId, playerId);
+      if (res?.error) {
+        setDeleteError(res.error);
+      } else {
+        setShowDeleteModal(false);
+        router.push("/injuries");
         router.refresh();
       }
     });
@@ -141,21 +163,104 @@ export default function InjuryStatusActions({
     )
   ) : null;
 
+  const deleteModalContent = showDeleteModal && mounted && typeof document !== "undefined" ? (
+    createPortal(
+      <div className="fixed inset-0 z-[9999] flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-in fade-in duration-200">
+        <div
+          className="relative w-full max-w-sm rounded-2xl bg-[#0B132B] border border-rose-500/40 p-6 shadow-2xl shadow-black/90 ring-1 ring-rose-500/20 text-left space-y-4"
+          onClick={(e) => e.stopPropagation()}
+        >
+          <button
+            type="button"
+            onClick={() => setShowDeleteModal(false)}
+            disabled={isPending}
+            className="absolute top-4 right-4 text-slate-400 hover:text-white transition-colors p-1 rounded-lg hover:bg-slate-800"
+          >
+            <X className="w-4 h-4" />
+          </button>
+
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-xl bg-rose-500/15 border border-rose-500/30 flex items-center justify-center text-rose-400 flex-shrink-0">
+              <Trash2 className="w-5 h-5" />
+            </div>
+            <div>
+              <h3 className="font-bold text-base text-white">Видалити запис?</h3>
+              <p className="text-[11px] text-slate-400">Видалення помилкового або дубльованого запису</p>
+            </div>
+          </div>
+
+          <p className="text-xs text-slate-300 leading-relaxed bg-slate-950/50 p-3 rounded-xl border border-slate-800">
+            Запис травми / захворювання буде видалено назавжди разом із прив&apos;язаними вкладеннями. Цю дію неможливо скасувати.
+          </p>
+
+          {deleteError && (
+            <div className="text-xs text-rose-400 bg-rose-500/10 border border-rose-500/25 p-2.5 rounded-xl">
+              {deleteError}
+            </div>
+          )}
+
+          <div className="flex gap-2.5 pt-2">
+            <button
+              type="button"
+              onClick={() => setShowDeleteModal(false)}
+              disabled={isPending}
+              className="flex-1 py-2.5 rounded-xl text-xs font-semibold text-slate-300 border border-slate-700/80 bg-slate-800/80 hover:bg-slate-800 transition-colors"
+            >
+              Скасувати
+            </button>
+            <button
+              type="button"
+              onClick={handleDelete}
+              disabled={isPending}
+              className="flex-1 py-2.5 rounded-xl text-xs font-bold text-white bg-rose-600 hover:bg-rose-500 flex items-center justify-center gap-1.5 shadow-lg shadow-rose-950/60 transition-all disabled:opacity-50"
+            >
+              {isPending ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : (
+                "Видалити назавжди"
+              )}
+            </button>
+          </div>
+        </div>
+      </div>,
+      document.body
+    )
+  ) : null;
+
   if (variant === "bottom") {
+    const deleteBtn = canDelete && playerId ? (
+      <button
+        type="button"
+        onClick={() => {
+          setDeleteError(null);
+          setShowDeleteModal(true);
+        }}
+        disabled={isPending}
+        className="px-4 py-3 rounded-xl text-xs font-bold text-rose-300 border border-rose-500/30 bg-rose-500/10 hover:bg-rose-500/20 transition-all text-center flex items-center justify-center gap-2 disabled:opacity-50"
+      >
+        <Trash2 className="w-4 h-4" />
+        <span>Видалити</span>
+      </button>
+    ) : null;
+
     if (isClosed) {
       return (
-        <button
-          onClick={handleReopen}
-          disabled={isPending}
-          className="flex-1 py-3 rounded-xl text-xs font-bold text-amber-300 border border-amber-500/30 bg-amber-500/10 hover:bg-amber-500/20 transition-all text-center flex items-center justify-center gap-2 disabled:opacity-50"
-        >
-          {isPending ? (
-            <Loader2 className="w-4 h-4 animate-spin" />
-          ) : (
-            <RotateCcw className="w-4 h-4" />
-          )}
-          <span>Відкрити повторно (Рецидив/Активна)</span>
-        </button>
+        <>
+          <button
+            onClick={handleReopen}
+            disabled={isPending}
+            className="flex-1 py-3 rounded-xl text-xs font-bold text-amber-300 border border-amber-500/30 bg-amber-500/10 hover:bg-amber-500/20 transition-all text-center flex items-center justify-center gap-2 disabled:opacity-50"
+          >
+            {isPending ? (
+              <Loader2 className="w-4 h-4 animate-spin" />
+            ) : (
+              <RotateCcw className="w-4 h-4" />
+            )}
+            <span>Відкрити повторно (Рецидив/Активна)</span>
+          </button>
+          {deleteBtn}
+          {deleteModalContent}
+        </>
       );
     }
 
@@ -169,7 +274,9 @@ export default function InjuryStatusActions({
           <CheckCircle2 className="w-4 h-4 text-emerald-400" />
           <span>Закрити травму (Допустити)</span>
         </button>
+        {deleteBtn}
         {modalContent}
+        {deleteModalContent}
       </>
     );
   }

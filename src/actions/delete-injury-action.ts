@@ -1,7 +1,6 @@
 "use server";
 import { createClient } from "@/utils/supabase/server";
 import { revalidatePath } from "next/cache";
-import { redirect } from "next/navigation";
 import { assertDoctor, assertPlayerAccess } from "@/lib/auth";
 import { logAudit } from "@/lib/audit";
 
@@ -31,7 +30,11 @@ export async function deleteInjuryAction(injuryId: string, playerId: string) {
   });
 
   revalidatePath("/");
+  revalidatePath("/injuries");
+  revalidatePath("/availability");
+  revalidatePath("/rtp");
+  revalidatePath("/exams/upcoming");
   revalidatePath("/players");
   revalidatePath(`/players/${playerId}`);
-  redirect(`/players/${playerId}`);
+  return { success: true };
 }
