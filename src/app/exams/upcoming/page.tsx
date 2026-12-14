@@ -23,6 +23,8 @@ export default async function UpcomingExamsPage({
         id,
         location,
         injury_type,
+        osiics_code,
+        description,
         vas_score,
         next_exam_date,
         status,
@@ -56,6 +58,8 @@ export default async function UpcomingExamsPage({
           id,
           location,
           injury_type,
+          osiics_code,
+          description,
           status,
           players (
             id,

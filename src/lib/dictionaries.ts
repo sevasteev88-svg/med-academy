@@ -320,6 +320,64 @@ export function formatLocation(location?: string | null): string {
   return LOCATION_UA[location.toLowerCase()] ?? "Інше";
 }
 
+export type MedicalCaseLabelInput = {
+  injury_type?: string | null;
+  location?: string | null;
+  osiics_code?: string | null;
+  description?: string | null;
+};
+
+const ILLNESS_DESC_REGEX =
+  /застуд|простуд|грві|орві|орви|грип|захворюван|лікарнян|температур|нежить|кашел|горл|озноб|інфекц/i;
+
+const COLD_ARVI_DESC_REGEX =
+  /застуд|простуд|грві|орві|орви|грип|температур|нежить|кашел|горл|озноб/i;
+
+export function isIllnessCase(record?: MedicalCaseLabelInput | null): boolean {
+  if (!record) return false;
+  const code = (record.osiics_code || "").trim().toUpperCase();
+  if (code === "INFC") return true;
+  if (record.injury_type === "other" && record.location === "other") return true;
+  if (
+    record.injury_type === "other" &&
+    record.description &&
+    ILLNESS_DESC_REGEX.test(record.description)
+  ) {
+    return true;
+  }
+  return false;
+}
+
+export function formatMedicalCaseType(record?: MedicalCaseLabelInput | null): string {
+  if (!record) return "—";
+  if (isIllnessCase(record)) return "Захворювання";
+  return formatInjuryType(record.injury_type);
+}
+
+export function formatMedicalCaseLocation(record?: MedicalCaseLabelInput | null): string {
+  if (!record) return "—";
+  if (isIllnessCase(record)) {
+    if (record.location && record.location !== "other") {
+      return formatLocation(record.location);
+    }
+    const code = (record.osiics_code || "").trim().toUpperCase();
+    const desc = record.description || "";
+    if (code === "INFC" || COLD_ARVI_DESC_REGEX.test(desc)) {
+      return "ГРВІ / Застуда";
+    }
+    return "Лікарняний";
+  }
+  return formatLocation(record.location);
+}
+
+export function formatMedicalCaseTitle(
+  record?: MedicalCaseLabelInput | null,
+  separator = " · "
+): string {
+  if (!record) return "—";
+  return `${formatMedicalCaseType(record)}${separator}${formatMedicalCaseLocation(record)}`;
+}
+
 export function formatSide(side?: string | null): string {
   if (!side) return "—";
   return SIDE_UA[side.toLowerCase()] ?? side;

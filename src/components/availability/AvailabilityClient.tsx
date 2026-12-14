@@ -10,6 +10,8 @@ import {
   TEAM_CATEGORY_UA,
   LOCATION_UA,
   INJURY_TYPE_UA,
+  formatMedicalCaseType,
+  formatMedicalCaseLocation,
   daysSince,
   vasColor,
 } from "@/lib/constants";
@@ -29,6 +31,7 @@ type Injury = {
   vas_score: number | null;
   location: string;
   injury_type: string;
+  osiics_code?: string | null;
   date_of_injury: string;
   expected_return_date: string | null;
   description?: string | null;
@@ -222,8 +225,7 @@ export default function AvailabilityClient({ teams, summary }: Props) {
                       {primaryInj && (
                         <div className="bg-slate-950/70 rounded-lg p-2 border border-slate-800 space-y-1">
                           <div className="text-[11px] text-slate-200 font-medium truncate">
-                            {INJURY_TYPE_UA[primaryInj.injury_type] ?? primaryInj.injury_type} ·{" "}
-                            {LOCATION_UA[primaryInj.location] ?? primaryInj.location}
+                            {formatMedicalCaseType(primaryInj)} · {formatMedicalCaseLocation(primaryInj)}
                           </div>
                           <div className="flex justify-between text-[10px]">
                             <span className="text-slate-500">Біль ВАШ:</span>

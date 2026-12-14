@@ -9,7 +9,7 @@ import {
   Bandage, Activity, CheckCircle, Calendar,
   Brain, Stethoscope, Plus, ChevronRight,
 } from "lucide-react";
-import { LOCATION_UA, INJURY_TYPE_UA, formatPosition, formatInjuryType, formatLocation } from "@/lib/constants";
+import { LOCATION_UA, INJURY_TYPE_UA, formatPosition, formatInjuryType, formatLocation, formatMedicalCaseType, formatMedicalCaseLocation } from "@/lib/constants";
 import RiskAlertsCenter from "@/components/alerts/RiskAlertsCenter";
 import { getRiskAlerts } from "@/lib/get-risk-alerts";
 import { getPlayerAvailability } from "@/lib/availability";
@@ -173,7 +173,7 @@ export default async function Home() {
   let rawTriageQuery = supabase
     .from("injuries")
     .select(`
-      id, player_id, location, injury_type, vas_score, status,
+      id, player_id, location, injury_type, vas_score, status, osiics_code, description,
       is_classified, mlgr_code, bamic_code, munich_type, rtp_min_days, rtp_max_days, rtp_risk,
       players ( id, first_name, last_name, position, teams ( name ), maturation_assessments ( risk_zone, created_at ) )
     `)
@@ -587,7 +587,7 @@ export default async function Home() {
                             )}
                           </div>
                           <div className="text-xs text-slate-400 truncate mt-0.5">
-                            {p?.teams?.name ?? "—"} · {formatInjuryType(inj.injury_type)} ({formatLocation(inj.location)})
+                            {p?.teams?.name ?? "—"} · {formatMedicalCaseType(inj)} ({formatMedicalCaseLocation(inj)})
                           </div>
                           {classCode(inj) && (
                             <div className="text-[11px] text-sky-400 truncate mt-0.5 font-mono">

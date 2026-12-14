@@ -8,7 +8,7 @@ import Badge from "@/components/ui/Badge";
 import PlayerFilters from "@/components/players/PlayerFilters";
 import QuickRestoreButton from "@/components/players/QuickRestoreButton";
 import { EhrImportButton } from "@/components/players/EhrImportButton";
-import { POSITION_LABELS, TEAM_CATEGORY_UA, LOCATION_UA, INJURY_TYPE_UA, formatPosition, formatInjuryType, formatLocation } from "@/lib/constants";
+import { POSITION_LABELS, TEAM_CATEGORY_UA, LOCATION_UA, INJURY_TYPE_UA, formatPosition, formatInjuryType, formatLocation, isIllnessCase, formatMedicalCaseType, formatMedicalCaseLocation } from "@/lib/constants";
 import { playerStatus } from "@/lib/player-status";
 
 function calcAge(dob: string): number {
@@ -66,7 +66,7 @@ export default async function PlayersPage({
         id, name, category, sort_order,
         players (
           id, first_name, last_name, date_of_birth, position, archived_at, archive_reason,
-          injuries ( id, status, vas_score, location, injury_type ),
+          injuries ( id, status, vas_score, location, injury_type, osiics_code, description ),
           maturation_assessments ( risk_zone, growth_phase, created_at )
         )
       `)
@@ -241,8 +241,8 @@ export default async function PlayersPage({
                         {!isArchiveView && activeInj && (
                           <div className="pt-2 border-t border-white/5 flex items-center justify-between text-[11px] text-slate-400">
                             <span className="truncate pr-2">
-                              🩹 {formatInjuryType(activeInj.injury_type)} (
-                              {formatLocation(activeInj.location)})
+                              {isIllnessCase(activeInj) ? "🤒" : "🩹"} {formatMedicalCaseType(activeInj)} (
+                              {formatMedicalCaseLocation(activeInj)})
                             </span>
                             {activeInj.vas_score != null && (
                               <span

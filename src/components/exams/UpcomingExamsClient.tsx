@@ -5,6 +5,8 @@ import Link from "next/link";
 import {
   formatLocation,
   formatInjuryType,
+  formatMedicalCaseType,
+  formatMedicalCaseLocation,
   vasColor,
   EXAM_GRADE_UA,
   ROM_GRADE_UA,
@@ -17,6 +19,8 @@ export type InjuryExamItem = {
   id: string;
   location: string;
   injury_type: string;
+  osiics_code?: string | null;
+  description?: string | null;
   vas_score: number | null;
   next_exam_date: string;
   status: string;
@@ -44,6 +48,8 @@ export type PastExamItem = {
     id: string;
     location: string;
     injury_type: string;
+    osiics_code?: string | null;
+    description?: string | null;
     status: string;
     players: {
       id: string;
@@ -512,7 +518,7 @@ export default function UpcomingExamsClient({
                               )}
                             </div>
                             <div className="text-xs text-slate-400 truncate mt-0.5">
-                              {formatInjuryType(inj.injury_type)} · {formatLocation(inj.location)}
+                              {formatMedicalCaseType(inj)} · {formatMedicalCaseLocation(inj)}
                             </div>
                           </div>
                         </div>
@@ -630,7 +636,7 @@ export default function UpcomingExamsClient({
                             </span>
                           </div>
                           <div className="text-xs text-slate-400 mt-0.5">
-                            {inj ? `${formatInjuryType(inj.injury_type)} · ${formatLocation(inj.location)}` : "Травма"}
+                            {inj ? `${formatMedicalCaseType(inj)} · ${formatMedicalCaseLocation(inj)}` : "Травма"}
                           </div>
                         </div>
                       </div>

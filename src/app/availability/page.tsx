@@ -46,6 +46,7 @@ export default async function AvailabilityPage() {
             vas_score,
             location,
             injury_type,
+            osiics_code,
             date_of_injury,
             expected_return_date,
             description

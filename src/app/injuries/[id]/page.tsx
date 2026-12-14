@@ -7,7 +7,7 @@ import { notFound } from "next/navigation";
 import { createClient } from "@/utils/supabase/server";
 import { getCurrentUser, isDoctor } from "@/lib/auth";
 import Link from "next/link";
-import { LOCATION_UA, INJURY_TYPE_UA, SEVERITY_UA, STATUS_UA, MECHANISM_UA, SIDE_UA, EXAM_GRADE_UA, ROM_GRADE_UA, MUSCLE_TONE_UA, ONSET_UA, OCCURRENCE_UA } from "@/lib/constants";
+import { LOCATION_UA, INJURY_TYPE_UA, SEVERITY_UA, STATUS_UA, MECHANISM_UA, SIDE_UA, EXAM_GRADE_UA, ROM_GRADE_UA, MUSCLE_TONE_UA, ONSET_UA, OCCURRENCE_UA, isIllnessCase, formatMedicalCaseType, formatMedicalCaseLocation } from "@/lib/constants";
 import { getInjuryUefaSeverityInfo } from "@/lib/uefa-severity";
 import ClassificationSection from "./ClassificationSection";
 import RehabilitationProtocolSection from "@/components/injuries/RehabilitationProtocolSection";
@@ -283,7 +283,7 @@ export default async function InjuryDetailPage({ params }: Props) {
               </div>
               <div className="text-xs text-slate-400 mt-0.5">
                 {teamName} · <span className="font-mono text-sky-400">{player?.position ?? "—"}</span> ·{" "}
-                <span className="text-slate-300 font-semibold">{INJURY_TYPE_UA[injury.injury_type] ?? injury.injury_type}</span>
+                <span className="text-slate-300 font-semibold">{formatMedicalCaseType(injury)}</span>
               </div>
             </div>
           </div>
@@ -449,8 +449,15 @@ export default async function InjuryDetailPage({ params }: Props) {
         <div>
           <SectionLabel>Основна клінічна інформація</SectionLabel>
           <div className="p-4 rounded-2xl bg-slate-900/60 backdrop-blur-md border border-sky-500/15 shadow-[0_4px_20px_rgba(0,0,0,0.3)]">
-            <Row label="Тип травми" value={INJURY_TYPE_UA[injury.injury_type] ?? injury.injury_type} />
-            <Row label="Локалізація" value={`${LOCATION_UA[injury.location] ?? injury.location} · ${SIDE_UA[injury.side] ?? injury.side}`} />
+            <Row label={isIllnessCase(injury) ? "Тип випадку" : "Тип травми"} value={formatMedicalCaseType(injury)} />
+            <Row
+              label="Локалізація"
+              value={
+                isIllnessCase(injury) && injury.location === "other"
+                  ? formatMedicalCaseLocation(injury)
+                  : `${LOCATION_UA[injury.location] ?? injury.location} · ${SIDE_UA[injury.side] ?? injury.side}`
+              }
+            />
             <Row label="Механізм" value={MECHANISM_UA[injury.mechanism] ?? injury.mechanism} />
             {injury.osiics_code && (
               <Row

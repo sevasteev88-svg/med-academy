@@ -17,6 +17,10 @@ import {
   formatMuscleTone,
   formatRehabStatus,
   formatDominantSide,
+  isIllnessCase,
+  formatMedicalCaseType,
+  formatMedicalCaseLocation,
+  formatMedicalCaseTitle,
   INJURY_TYPE_UA,
   LOCATION_UA,
   SEVERITY_UA,
@@ -103,6 +107,42 @@ describe("Етап 2.3 — Чистка даних і словарі", () => {
       assert.equal(formatRehabStatus("in_progress"), "В процесі");
       assert.equal(formatDominantSide("left"), "Ліва");
       assert.equal(formatDominantSide("both"), "Обидві");
+    });
+
+    it("випадки захворювання / застуди відображаються як Захворювання замість Інше", () => {
+      const infc = { injury_type: "other", location: "other", osiics_code: "INFC" };
+      assert.equal(isIllnessCase(infc), true);
+      assert.equal(formatMedicalCaseType(infc), "Захворювання");
+      assert.equal(formatMedicalCaseLocation(infc), "ГРВІ / Застуда");
+      assert.equal(formatMedicalCaseTitle(infc), "Захворювання · ГРВІ / Застуда");
+
+      const coldDesc = {
+        injury_type: "other",
+        location: "other",
+        description: "Застуда, температура 37.8",
+      };
+      assert.equal(isIllnessCase(coldDesc), true);
+      assert.equal(formatMedicalCaseType(coldDesc), "Захворювання");
+      assert.equal(formatMedicalCaseLocation(coldDesc), "ГРВІ / Застуда");
+
+      const otherOther = { injury_type: "other", location: "other" };
+      assert.equal(isIllnessCase(otherOther), true);
+      assert.equal(formatMedicalCaseType(otherOther), "Захворювання");
+      assert.equal(formatMedicalCaseLocation(otherOther), "Лікарняний");
+
+      const headCold = {
+        injury_type: "other",
+        location: "head",
+        description: "ГРВІ, біль у горлі",
+      };
+      assert.equal(isIllnessCase(headCold), true);
+      assert.equal(formatMedicalCaseType(headCold), "Захворювання");
+      assert.equal(formatMedicalCaseLocation(headCold), "Голова");
+
+      const injury = { injury_type: "muscular", location: "calf" };
+      assert.equal(isIllnessCase(injury), false);
+      assert.equal(formatMedicalCaseType(injury), "М'язова");
+      assert.equal(formatMedicalCaseLocation(injury), "Литка");
     });
   });
 

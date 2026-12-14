@@ -9,6 +9,8 @@ import { canUserAccessTeam } from "@/lib/team-access";
 import {
   formatLocation,
   formatInjuryType,
+  formatMedicalCaseType,
+  formatMedicalCaseLocation,
   formatPosition,
   daysSince,
   vasColor,
@@ -91,8 +93,8 @@ function PlayerInjuryCard({ group, zone }: { group: PlayerInjuryGroup; zone: "re
             </span>
           </div>
           <div className="text-xs text-slate-400 truncate mt-0.5">
-            <span className="text-slate-200 font-medium">{formatInjuryType(inj.injury_type)}</span> ·{" "}
-            <span>{formatLocation(inj.location)}</span>
+            <span className="text-slate-200 font-medium">{formatMedicalCaseType(inj)}</span> ·{" "}
+            <span>{formatMedicalCaseLocation(inj)}</span>
             {inj.status !== "closed" && (
               <span className="text-sky-400/80 font-mono ml-1">· {daysSince(inj.date_of_injury)} дн.</span>
             )}
@@ -183,7 +185,7 @@ function PlayerInjuryCard({ group, zone }: { group: PlayerInjuryGroup; zone: "re
                 <div className="flex items-center gap-2">
                   <span className="text-xs font-mono font-bold text-slate-400">#{idx + 1}</span>
                   <span className="text-xs font-bold text-white group-hover:text-sky-300 transition-colors truncate">
-                    {formatInjuryType(inj.injury_type)} — {formatLocation(inj.location)}
+                    {formatMedicalCaseType(inj)} — {formatMedicalCaseLocation(inj)}
                   </span>
                   {inj.status !== "closed" && (
                     <span className="text-[11px] text-sky-400/80 font-mono">
@@ -257,7 +259,7 @@ export default async function InjuriesListPage({
     .from("injuries")
     .select(`
       id, club_id, player_id, injury_type, location, status, vas_score,
-      date_of_injury, days_missed,
+      date_of_injury, days_missed, osiics_code, description,
       munich_type, bamic_code, mlgr_code,
       players ( id, first_name, last_name, position, team_id, teams ( name ) )
     `)

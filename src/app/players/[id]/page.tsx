@@ -33,7 +33,7 @@ import { PlayerEhrTransferButton } from "@/components/players/PlayerEhrTransferB
 import PlayerArchiveControl from "@/components/players/PlayerArchiveControl";
 import { getCurrentUser } from "@/lib/auth";
 import { canUserAccessTeam } from "@/lib/team-access";
-import { POSITION_LABELS, POSITION_FULL, DOMINANT_UA, LOCATION_UA, SEVERITY_UA, INJURY_TYPE_UA, STATUS_UA } from "@/lib/constants";
+import { POSITION_LABELS, POSITION_FULL, DOMINANT_UA, LOCATION_UA, SEVERITY_UA, INJURY_TYPE_UA, STATUS_UA, isIllnessCase, formatMedicalCaseType, formatMedicalCaseLocation } from "@/lib/constants";
 import PlayerConsentsCard from "@/components/consents/PlayerConsentsCard";
 import PlayerParentAccessCard from "@/components/parent/PlayerParentAccessCard";
 import { getPlayerParentAccessStateAction } from "@/actions/parent-portal-actions";
@@ -703,9 +703,7 @@ export default async function PlayerDetailPage({ params, searchParams }: { param
               </strong>
               <p className="text-slate-300 leading-relaxed text-[11px]">
                 {activeInjuries.length > 0
-                  ? `Гравець перебуває на стадії реабілітації (${
-                      INJURY_TYPE_UA[activeInjuries[0].injury_type] ?? activeInjuries[0].injury_type
-                    }). Участь у загальних групових тренуваннях та двосторонніх матчах категорично заборонена.`
+                  ? `Гравець перебуває на стадії реабілітації (${formatMedicalCaseType(activeInjuries[0])}). Участь у загальних групових тренуваннях та двосторонніх матчах категорично заборонена.`
                   : screenings[0]?.overall_status === "provisional"
                   ? "Дозволено участь у тренуваннях з контролем втоми (жовтий жилет). Рекомендується обмеження контактних єдиноборств та скорочення тривалості спринтерських серій."
                   : "Гравець допущений до тренувань у загальній групі без обмежень. Слідкуйте за розминкою та відновленням."}
@@ -730,7 +728,7 @@ export default async function PlayerDetailPage({ params, searchParams }: { param
                     <div>
                       <div className="flex items-center gap-2 flex-wrap">
                         <span className="text-sm md:text-base font-bold text-white">
-                          Активне пошкодження: {INJURY_TYPE_UA[activeInjuries[0].injury_type] ?? activeInjuries[0].injury_type} — {LOCATION_UA[activeInjuries[0].location] ?? activeInjuries[0].location}
+                          {isIllnessCase(activeInjuries[0]) ? "Активне захворювання" : "Активне пошкодження"}: {formatMedicalCaseType(activeInjuries[0])} — {formatMedicalCaseLocation(activeInjuries[0])}
                         </span>
                         <Badge variant={vasVariant(activeInjuries[0].vas_score)}>
                           ВАШ {activeInjuries[0].vas_score}/10
@@ -987,7 +985,7 @@ export default async function PlayerDetailPage({ params, searchParams }: { param
                             <div className="flex justify-between items-start gap-3">
                               <div className="min-w-0">
                                 <div className="font-bold text-white text-sm group-hover:text-sky-300 transition-colors">
-                                  {INJURY_TYPE_UA[inj.injury_type]??inj.injury_type} — {LOCATION_UA[inj.location]??inj.location}
+                                  {formatMedicalCaseType(inj)} — {formatMedicalCaseLocation(inj)}
                                 </div>
                                 <div className="text-xs text-slate-400 mt-1 flex items-center gap-1.5 flex-wrap">
                                   <span>{SEVERITY_UA[inj.severity]}</span>
