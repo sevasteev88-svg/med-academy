@@ -1144,6 +1144,7 @@ export default async function PlayerDetailPage({ params, searchParams }: { param
                 playerId={id}
                 playerName={`${player.last_name} ${player.first_name}`}
                 initialBinding={telegramRes?.binding}
+                initialParentContacts={telegramRes?.parentContacts}
                 initialEligibility={telegramRes?.eligibility}
               />
             </>

@@ -360,7 +360,23 @@ export function DoctorPlayerReadinessModal({
     loading: boolean;
     isBound: boolean;
     username?: string | null;
-  }>({ loading: true, isBound: false });
+    playerBound: boolean;
+    playerUsername?: string | null;
+    parentBound: boolean;
+    parentCount: number;
+    parentContacts: Array<{
+      username?: string | null;
+      name?: string | null;
+      boundAt?: string | null;
+    }>;
+  }>({
+    loading: true,
+    isBound: false,
+    playerBound: false,
+    parentBound: false,
+    parentCount: 0,
+    parentContacts: [],
+  });
 
   const [recommendationText, setRecommendationText] = useState("");
   const [isSendingRec, setIsSendingRec] = useState(false);
@@ -503,6 +519,11 @@ export function DoctorPlayerReadinessModal({
             loading: false,
             isBound: Boolean(res.isBound),
             username: res.username || null,
+            playerBound: Boolean(res.playerBound),
+            playerUsername: res.playerUsername || res.username || null,
+            parentBound: Boolean(res.parentBound),
+            parentCount: res.parentCount || 0,
+            parentContacts: Array.isArray(res.parentContacts) ? res.parentContacts : [],
           });
         }
       });
@@ -538,6 +559,8 @@ export function DoctorPlayerReadinessModal({
                 text: savedRecommendation.text,
                 sentAt: savedRecommendation.sentAt || nowIso,
                 sentToTelegram: Boolean(savedRecommendation.sentToTelegram),
+                sentToPlayer: Boolean(savedRecommendation.sentToPlayer),
+                sentToParent: Boolean(savedRecommendation.sentToParent),
                 doctor: "Медичний штаб",
               },
             ]
@@ -549,6 +572,8 @@ export function DoctorPlayerReadinessModal({
             text: recommendationText.trim(),
             sentAt: nowIso,
             sentToTelegram: res.sentToTelegram,
+            sentToPlayer: Boolean(res.sentToPlayer),
+            sentToParent: Boolean(res.sentToParent),
             doctor: "Медичний штаб",
           },
         ];
@@ -557,17 +582,29 @@ export function DoctorPlayerReadinessModal({
           text: recommendationText.trim(),
           sentAt: nowIso,
           sentToTelegram: res.sentToTelegram,
+          sentToPlayer: Boolean(res.sentToPlayer),
+          sentToParent: Boolean(res.sentToParent),
           doctorPhone: DEFAULT_DOCTOR_PHONE,
           playerReply: savedRecommendation?.playerReply || null,
           replies: savedRecommendation?.replies || [],
           sentHistory: updatedHistory,
         });
         setRecommendationText(""); // Очищуємо поле для нового повідомлення!
+        const feedbackMsg =
+          res.sentToPlayer && res.sentToParent
+            ? "Вказівку збережено та надіслано в Telegram гравцю та батькам! ✈️"
+            : res.sentToParent
+            ? "Вказівку збережено та надіслано в Telegram батькам! ✈️"
+            : res.sentToPlayer
+            ? "Вказівку збережено та надіслано в Telegram гравцю! ✈️"
+            : res.sentToTelegram
+            ? "Вказівку збережено та надіслано в Telegram! ✈️"
+            : res.isBound
+            ? "Вказівку збережено в картку, але не вдалося доставити в Telegram."
+            : "Вказівку збережено в картку (Telegram ще не підключено ні гравцем, ні батьками).";
         setRecFeedback({
           success: true,
-          msg: res.sentToTelegram
-            ? "Вказівку збережено та успішно надіслано гравцю в Telegram! ✈️"
-            : "Вказівку збережено в картку гравця (Telegram гравцем ще не підключено).",
+          msg: feedbackMsg,
         });
         if (onAcknowledge) {
           onAcknowledge(player.playerId, activeDate);
@@ -1414,17 +1451,68 @@ export function DoctorPlayerReadinessModal({
                       {isDoctorOrAdmin ? "Оперативна вказівка / Рекомендація лікаря" : "Призначення та зв'язок з лікарем"}
                     </span>
                   </div>
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-1.5">
                     {telegramStatus.loading ? (
                       <span className="text-[10px] text-slate-500">Перевірка Telegram...</span>
-                    ) : telegramStatus.isBound ? (
-                      <span className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 font-medium flex items-center gap-1">
-                        <span>📲</span> Telegram підключено {telegramStatus.username ? `(@${telegramStatus.username})` : ""}
+                    ) : !telegramStatus.playerBound && !telegramStatus.parentBound ? (
+                      <span className="text-[10px] px-2 py-0.5 rounded-full bg-amber-500/15 border border-amber-500/30 text-amber-300 font-medium flex items-center gap-1">
+                        <span>⚠️</span> Telegram не прив&apos;язано (ні гравець, ні батьки)
                       </span>
                     ) : (
-                      <span className="text-[10px] px-2 py-0.5 rounded-full bg-amber-500/15 border border-amber-500/30 text-amber-300 font-medium flex items-center gap-1">
-                        <span>⚠️</span> Telegram не прив&apos;язано (буде в кабінеті)
-                      </span>
+                      <>
+                        {telegramStatus.playerBound ? (
+                          <span
+                            title={
+                              telegramStatus.playerUsername
+                                ? `Футболіст: @${telegramStatus.playerUsername}`
+                                : "Футболіст підключив Telegram-бота"
+                            }
+                            className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 font-medium flex items-center gap-1"
+                          >
+                            <span>⚽</span> Гравець ✓
+                            {telegramStatus.playerUsername ? ` (@${telegramStatus.playerUsername})` : ""}
+                          </span>
+                        ) : (
+                          <span
+                            title="Футболіст ще не підключив Telegram-бота"
+                            className="text-[10px] px-2 py-0.5 rounded-full bg-slate-800/80 border border-slate-700 text-slate-400 font-medium flex items-center gap-1"
+                          >
+                            <span>⚽</span> Гравець ✗
+                          </span>
+                        )}
+
+                        {telegramStatus.parentBound ? (
+                          <span
+                            title={
+                              telegramStatus.parentContacts
+                                .map((c) =>
+                                  [c.name, c.username ? `@${c.username}` : null]
+                                    .filter(Boolean)
+                                    .join(" ")
+                                )
+                                .filter(Boolean)
+                                .join(", ") || "Батьки підключили Telegram-бота"
+                            }
+                            className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 font-medium flex items-center gap-1"
+                          >
+                            <span>👨‍👩‍👦</span> Батьки ✓
+                            {telegramStatus.parentCount > 1
+                              ? ` (${telegramStatus.parentCount})`
+                              : (() => {
+                                  const first = telegramStatus.parentContacts[0];
+                                  const label = first?.name || (first?.username ? `@${first.username}` : null);
+                                  return label ? ` (${label})` : "";
+                                })()}
+                          </span>
+                        ) : (
+                          <span
+                            title="Батьки ще не підключили Telegram-бота"
+                            className="text-[10px] px-2 py-0.5 rounded-full bg-slate-800/80 border border-slate-700 text-slate-400 font-medium flex items-center gap-1"
+                          >
+                            <span>👨‍👩‍👦</span> Батьки ✗
+                          </span>
+                        )}
+                      </>
                     )}
                   </div>
                 </div>
@@ -1480,7 +1568,13 @@ export function DoctorPlayerReadinessModal({
                     {/* Кнопка відправки */}
                     <div className="flex items-center justify-between pt-1">
                       <span className="text-[10px] text-slate-500">
-                        {telegramStatus.isBound ? "Надійде гравцю в Telegram-бот" : "Збережеться в кабінеті"}
+                        {telegramStatus.playerBound && telegramStatus.parentBound
+                          ? "Надійде в Telegram гравцю та батькам"
+                          : telegramStatus.parentBound
+                          ? "Надійде в Telegram батькам (гравець не підключений)"
+                          : telegramStatus.playerBound
+                          ? "Надійде в Telegram гравцю (батьки не підключені)"
+                          : "Збережеться в кабінеті (Telegram не підключено)"}
                       </span>
 
                       <button
@@ -1490,7 +1584,7 @@ export function DoctorPlayerReadinessModal({
                         className="px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 disabled:opacity-50 disabled:cursor-not-allowed text-white font-bold text-xs transition-all flex items-center gap-2 shadow-md active:scale-95 cursor-pointer"
                       >
                         <span>{isSendingRec ? "⏳" : "✈️"}</span>
-                        <span>{isSendingRec ? "Відправка..." : "Надіслати вказівку гравцю"}</span>
+                        <span>{isSendingRec ? "Відправка..." : "Надіслати вказівку"}</span>
                       </button>
                     </div>
                   </>
@@ -1552,6 +1646,8 @@ export function DoctorPlayerReadinessModal({
                               text: savedRecommendation.text,
                               sentAt: savedRecommendation.sentAt || new Date().toISOString(),
                               sentToTelegram: Boolean(savedRecommendation.sentToTelegram),
+                              sentToPlayer: Boolean(savedRecommendation.sentToPlayer),
+                              sentToParent: Boolean(savedRecommendation.sentToParent),
                               doctor: cleanDocTitle(savedRecommendation.doctor),
                             },
                           ]
@@ -1562,6 +1658,8 @@ export function DoctorPlayerReadinessModal({
                       text: m.text,
                       time: m.sentAt,
                       sentToTelegram: m.sentToTelegram,
+                      sentToPlayer: Boolean(m.sentToPlayer),
+                      sentToParent: Boolean(m.sentToParent),
                       sender: cleanDocTitle(m.doctor),
                     }));
 
@@ -1576,7 +1674,11 @@ export function DoctorPlayerReadinessModal({
                       role: "player" as const,
                       text: r.text,
                       time: r.receivedAt,
-                      sender: r.username ? `@${r.username}` : (player.playerName || "Гравець"),
+                      sender: r.username
+                        ? r.username.startsWith("@") || r.username === "Батьки"
+                          ? r.username
+                          : `@${r.username}`
+                        : player.playerName || "Гравець",
                     }));
 
                     const allItems = [...docItems, ...plyItems].sort(
@@ -1618,7 +1720,15 @@ export function DoctorPlayerReadinessModal({
                                 <div className="flex items-center gap-1.5 text-[10px] text-slate-400 font-mono">
                                   <span>{timeStr}</span>
                                   {isDoc && msg.sentToTelegram && (
-                                    <span className="text-emerald-400 font-semibold">(в Telegram ✓)</span>
+                                    <span className="text-emerald-400 font-semibold">
+                                      {msg.sentToPlayer && msg.sentToParent
+                                        ? "(Telegram: гравець + батьки ✓)"
+                                        : msg.sentToParent
+                                        ? "(Telegram: батьки ✓)"
+                                        : msg.sentToPlayer
+                                        ? "(Telegram: гравець ✓)"
+                                        : "(в Telegram ✓)"}
+                                    </span>
                                   )}
                                 </div>
                               </div>

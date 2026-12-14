@@ -15,6 +15,10 @@ import { getPlayersConsentStatusBatch } from "@/lib/consents";
 import { getClubDate, getClubTimezone } from "@/lib/club-timezone";
 import { getClubTelegramConfig } from "@/lib/club-telegram";
 import {
+  resolvePlayerAndParentTelegramBindings,
+  escapeTelegramHtmlText,
+} from "@/lib/telegram-recipients";
+import {
   DEFAULT_CLUB_READINESS_CONFIG,
   DEFAULT_READINESS_THRESHOLDS,
   DEFAULT_COACH_CATEGORY_VISIBILITY,
@@ -465,50 +469,55 @@ export async function acknowledgeReadinessAction(input: {
     },
   });
 
-  // 4. Надсилаємо сповіщення гравцю в Telegram (якщо прив'язаний бот)
+  // 4. Надсилаємо сповіщення гравцю та батькам у Telegram (якщо прив'язаний бот)
   try {
-    const [{ data: bindings }, { data: clubRow }, { botToken }] = await Promise.all([
-      supabase
-        .from("player_telegram_bindings")
-        .select("telegram_chat_id, status")
-        .eq("player_id", input.playerId)
-        .eq("club_id", clubId)
-        .eq("status", "active"),
-      supabase
-        .from("clubs")
-        .select("settings")
-        .eq("id", clubId)
-        .maybeSingle(),
-      getClubTelegramConfig(clubId),
-    ]);
+    const [{ data: bindings }, { data: guardianRows }, { data: clubRow }, { botToken }] =
+      await Promise.all([
+        supabase
+          .from("player_telegram_bindings")
+          .select("telegram_chat_id, telegram_username, created_at, status")
+          .eq("player_id", input.playerId)
+          .eq("club_id", clubId)
+          .eq("status", "active"),
+        supabase
+          .from("guardians")
+          .select("telegram_chat_id, full_name, relation")
+          .eq("player_id", input.playerId)
+          .not("telegram_chat_id", "is", null),
+        supabase
+          .from("clubs")
+          .select("settings")
+          .eq("id", clubId)
+          .maybeSingle(),
+        getClubTelegramConfig(clubId),
+      ]);
 
-    const chatIds = new Set<string>();
-    const clubTgBinding = (clubRow as any)?.settings?.telegram_bindings?.[input.playerId];
-    if (clubTgBinding?.status === "active" && clubTgBinding?.chatId) {
-      chatIds.add(String(clubTgBinding.chatId).trim());
-    }
-    for (const b of bindings || []) {
-      if (b?.telegram_chat_id) {
-        chatIds.add(String(b.telegram_chat_id).trim());
-      }
-    }
+    const resolved = resolvePlayerAndParentTelegramBindings({
+      playerId: input.playerId,
+      clubId,
+      clubSettings: (clubRow as any)?.settings || {},
+      playerBindingRows: bindings || [],
+      guardianRows: guardianRows || [],
+    });
 
-    if (chatIds.size > 0 && botToken) {
+    if (resolved.allChatIds.length > 0 && botToken) {
       const parts = targetDate.split("-");
       const formattedDate = parts.length === 3 ? `${parts[2]}.${parts[1]}.${parts[0]}` : targetDate;
-      const msg =
-        `✅ *Вашу анкету переглянуто*\n\n` +
-        `Медичний штаб (${staffName}) переглянув(ла) ваш звіт за *${formattedDate}* та взяв(ла) його до уваги.\n\n` +
+      const safeStaff = escapeTelegramHtmlText(staffName);
+      const safeDate = escapeTelegramHtmlText(formattedDate);
+      const msgHtml =
+        `✅ <b>Вашу анкету переглянуто</b>\n\n` +
+        `Медичний штаб (${safeStaff}) переглянув(ла) ваш звіт за <b>${safeDate}</b> та взяв(ла) його до уваги.\n\n` +
         `Дякуємо за регулярність! Гарного та продуктивного тренування! ⚽`;
 
-      for (const chatId of chatIds) {
+      for (const chatId of resolved.allChatIds) {
         await fetch(`https://api.telegram.org/bot${botToken}/sendMessage`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             chat_id: chatId,
-            text: msg,
-            parse_mode: "Markdown",
+            text: msgHtml,
+            parse_mode: "HTML",
           }),
           signal: AbortSignal.timeout(15000),
         });

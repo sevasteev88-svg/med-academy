@@ -7,11 +7,13 @@ import {
   unlinkPlayerTelegramAction,
 } from "@/actions/telegram-actions";
 import type { PlayerTelegramBinding, TelegramBindingEligibility } from "@/types/telegram";
+import type { ParentTelegramContactSummary } from "@/lib/telegram-recipients";
 
 type Props = {
   playerId: string;
   playerName: string;
   initialBinding?: PlayerTelegramBinding | null;
+  initialParentContacts?: ParentTelegramContactSummary[];
   initialEligibility?: TelegramBindingEligibility;
 };
 
@@ -19,6 +21,7 @@ export default function TelegramBindingCard({
   playerId,
   playerName,
   initialBinding,
+  initialParentContacts = [],
   initialEligibility,
 }: Props) {
   const [binding, setBinding] = useState<PlayerTelegramBinding | null>(initialBinding || null);
@@ -97,20 +100,29 @@ export default function TelegramBindingCard({
         <div className="flex items-center gap-2.5">
           <span className="text-2xl">✈️</span>
           <div>
-            <h3 className="text-sm font-bold text-white flex items-center gap-2">
-              Telegram-сповіщення та нагадування
+            <h3 className="text-sm font-bold text-white flex flex-wrap items-center gap-2">
+              <span>Telegram-сповіщення та нагадування</span>
               {binding ? (
                 <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-950 text-emerald-400 border border-emerald-500/30">
-                  ● Активно
+                  ⚽ Футболіст: ● Підключено
                 </span>
               ) : (
                 <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-800 text-slate-400 border border-slate-700">
-                  ○ Не підключено
+                  ⚽ Футболіст: ○ Не підключено
+                </span>
+              )}
+              {initialParentContacts.length > 0 ? (
+                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-950 text-emerald-400 border border-emerald-500/30">
+                  👨‍👩‍👦 Батьки: ● Підключено ({initialParentContacts.length})
+                </span>
+              ) : (
+                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-800 text-slate-400 border border-slate-700">
+                  👨‍👩‍👦 Батьки: ○ Не підключено
                 </span>
               )}
             </h3>
             <p className="text-xs text-slate-400 mt-0.5">
-              Ранкові нагадування про анкету самопочуття без медичних даних
+              Ранкові нагадування про анкету самопочуття та рекомендації лікаря
             </p>
           </div>
         </div>
@@ -152,6 +164,36 @@ export default function TelegramBindingCard({
           }`}
         >
           {statusMessage.text}
+        </div>
+      )}
+
+      {/* Активна прив'язка батьків */}
+      {initialParentContacts.length > 0 && (
+        <div className="p-3.5 rounded-xl bg-emerald-950/20 border border-emerald-500/25 space-y-2">
+          <div className="text-xs font-semibold text-emerald-300 flex items-center gap-1.5">
+            <span>👨‍👩‍👦</span>
+            <span>Підключені акаунти батьків ({initialParentContacts.length})</span>
+          </div>
+          <div className="space-y-1.5">
+            {initialParentContacts.map((parent, idx) => (
+              <div
+                key={`${parent.username || parent.name || "parent"}_${idx}`}
+                className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-200 bg-slate-950/60 px-3 py-1.5 rounded-lg border border-slate-800/80"
+              >
+                <div className="flex items-center gap-2">
+                  <span>{parent.name || "Представник гравця"}</span>
+                  {parent.username && (
+                    <span className="text-sky-400 font-medium">@{parent.username}</span>
+                  )}
+                </div>
+                {parent.boundAt && (
+                  <span className="text-[11px] text-slate-400">
+                    Підключено {new Date(parent.boundAt).toLocaleDateString("uk-UA")}
+                  </span>
+                )}
+              </div>
+            ))}
+          </div>
         </div>
       )}
 

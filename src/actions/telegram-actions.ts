@@ -35,6 +35,12 @@ import {
   type CoachWeeklyTelegramSummary,
   type PlayerTelegramBinding,
 } from "@/types/telegram";
+import {
+  resolvePlayerAndParentTelegramBindings,
+  summarizeDeliveryRecipients,
+  formatRecommendationTelegramHtml,
+  type ParentTelegramContactSummary,
+} from "@/lib/telegram-recipients";
 
 /**
  * 1. Генерація deep-link та QR-коду для прив'язки гравця до Telegram-бота (п. 8.7.1 & 8.7.5).
@@ -227,6 +233,9 @@ export async function getPlayerTelegramStatusAction(playerId: string): Promise<{
   success: boolean;
   isBound: boolean;
   binding?: PlayerTelegramBinding | null;
+  playerBound?: boolean;
+  parentBound?: boolean;
+  parentContacts?: ParentTelegramContactSummary[];
   eligibility?: any;
   error?: string;
 }> {
@@ -244,12 +253,31 @@ export async function getPlayerTelegramStatusAction(playerId: string): Promise<{
 
     const supabase = createAdminClient();
 
-    const { data: player } = await supabase
-      .from("players")
-      .select("id, date_of_birth")
-      .eq("id", playerId)
-      .eq("club_id", user.clubId)
-      .maybeSingle();
+    const [{ data: player }, { data: clubRow }, { data: bindingRows }, { data: guardianRows }] =
+      await Promise.all([
+        supabase
+          .from("players")
+          .select("id, date_of_birth")
+          .eq("id", playerId)
+          .eq("club_id", user.clubId)
+          .maybeSingle(),
+        supabase
+          .from("clubs")
+          .select("settings")
+          .eq("id", user.clubId)
+          .maybeSingle(),
+        supabase
+          .from("player_telegram_bindings")
+          .select("*")
+          .eq("player_id", playerId)
+          .eq("club_id", user.clubId)
+          .eq("status", "active"),
+        supabase
+          .from("guardians")
+          .select("telegram_chat_id, full_name, relation")
+          .eq("player_id", playerId)
+          .not("telegram_chat_id", "is", null),
+      ]);
 
     const consentSummary = await getPlayerConsentSummary(playerId);
     const eligibility = checkTelegramEligibility({
@@ -260,38 +288,55 @@ export async function getPlayerTelegramStatusAction(playerId: string): Promise<{
         Boolean(consentSummary.scopes["data_processing"]?.status === "granted"),
     });
 
-    const { data: binding } = await supabase
-      .from("player_telegram_bindings")
-      .select("*")
-      .eq("player_id", playerId)
-      .eq("club_id", user.clubId)
-      .eq("status", "active")
-      .maybeSingle();
+    const clubSettings = (clubRow?.settings as any) || {};
+    const resolved = resolvePlayerAndParentTelegramBindings({
+      playerId,
+      clubId: user.clubId,
+      clubSettings,
+      playerBindingRows: bindingRows || [],
+      guardianRows: guardianRows || [],
+      memoryBindings: Array.from(memoryTelegramBindings.values()),
+    });
 
-    if (binding) {
-      return {
-        success: true,
-        isBound: true,
-        binding: binding as PlayerTelegramBinding,
-        eligibility,
-      };
-    }
-
+    const tableBinding = (bindingRows || [])[0] as PlayerTelegramBinding | undefined;
+    let memoryBinding: PlayerTelegramBinding | undefined;
     for (const mem of memoryTelegramBindings.values()) {
       if (mem.player_id === playerId && mem.club_id === user.clubId && mem.status === "active") {
-        return {
-          success: true,
-          isBound: true,
-          binding: mem,
-          eligibility,
-        };
+        memoryBinding = mem;
+        break;
       }
     }
 
+    const clubPlayerBindingRaw = clubSettings.telegram_bindings?.[playerId];
+    const synthesizedClubBinding: PlayerTelegramBinding | null =
+      clubPlayerBindingRaw?.status === "active" && clubPlayerBindingRaw?.chatId
+        ? {
+            id: `club_settings_${playerId}`,
+            player_id: playerId,
+            club_id: user.clubId,
+            telegram_chat_id: String(clubPlayerBindingRaw.chatId).trim(),
+            telegram_username: clubPlayerBindingRaw.username || null,
+            status: "active",
+            created_at: clubPlayerBindingRaw.boundAt || new Date().toISOString(),
+          }
+        : null;
+
+    const binding = tableBinding || memoryBinding || synthesizedClubBinding || null;
+    const parentContacts: ParentTelegramContactSummary[] = resolved.parentContacts.map(
+      ({ username, name, boundAt }) => ({
+        username: username || null,
+        name: name || null,
+        boundAt: boundAt || null,
+      })
+    );
+
     return {
       success: true,
-      isBound: false,
-      binding: null,
+      isBound: resolved.isBound,
+      binding,
+      playerBound: resolved.playerBound,
+      parentBound: resolved.parentBound,
+      parentContacts,
       eligibility,
     };
   } catch (err: any) {
@@ -670,57 +715,83 @@ export async function getPlayerTelegramBindingAction(playerId: string): Promise<
   isBound: boolean;
   username?: string | null;
   boundAt?: string | null;
+  playerBound: boolean;
+  playerUsername?: string | null;
+  playerCount: number;
+  parentBound: boolean;
+  parentCount: number;
+  parentContacts: ParentTelegramContactSummary[];
 }> {
-  if (!playerId) return { isBound: false };
+  const emptyResult = {
+    isBound: false,
+    playerBound: false,
+    playerCount: 0,
+    parentBound: false,
+    parentCount: 0,
+    parentContacts: [] as ParentTelegramContactSummary[],
+  };
+
+  if (!playerId) return emptyResult;
   try {
     const auth = await assertTeamStaff();
-    if ("error" in auth) return { isBound: false };
+    if ("error" in auth) return emptyResult;
 
     const access = await assertPlayerAccess(auth.user, playerId, { allowCoach: true });
-    if ("error" in access) return { isBound: false };
+    if ("error" in access) return emptyResult;
 
     const clubId = auth.user.clubId;
     const supabase = createAdminClient();
 
-    const { data: club } = await supabase
-      .from("clubs")
-      .select("settings")
-      .eq("id", clubId)
-      .maybeSingle();
+    const [{ data: club }, { data: bindingRows }, { data: guardianRows }] = await Promise.all([
+      supabase
+        .from("clubs")
+        .select("settings")
+        .eq("id", clubId)
+        .maybeSingle(),
+      supabase
+        .from("player_telegram_bindings")
+        .select("telegram_chat_id, telegram_username, created_at, status")
+        .eq("player_id", playerId)
+        .eq("club_id", clubId)
+        .eq("status", "active"),
+      supabase
+        .from("guardians")
+        .select("telegram_chat_id, full_name, relation")
+        .eq("player_id", playerId)
+        .not("telegram_chat_id", "is", null),
+    ]);
 
-    const bindings = (club?.settings as any)?.telegram_bindings || {};
-    if (bindings[playerId] && bindings[playerId].status === "active") {
-      return {
-        isBound: true,
-        username: bindings[playerId].username || null,
-        boundAt: bindings[playerId].boundAt || null,
-      };
-    }
+    const resolved = resolvePlayerAndParentTelegramBindings({
+      playerId,
+      clubId,
+      clubSettings: (club?.settings as any) || {},
+      playerBindingRows: bindingRows || [],
+      guardianRows: guardianRows || [],
+      memoryBindings: Array.from(memoryTelegramBindings.values()),
+    });
 
-    const { data: b } = await supabase
-      .from("player_telegram_bindings")
-      .select("telegram_username, created_at, status")
-      .eq("player_id", playerId)
-      .eq("club_id", clubId)
-      .eq("status", "active")
-      .maybeSingle();
-
-    if (b) {
-      return {
-        isBound: true,
-        username: b.telegram_username || null,
-        boundAt: b.created_at || null,
-      };
-    }
-
-    return { isBound: false };
+    return {
+      isBound: resolved.isBound,
+      username: resolved.playerUsername,
+      boundAt: resolved.playerBoundAt,
+      playerBound: resolved.playerBound,
+      playerUsername: resolved.playerUsername,
+      playerCount: resolved.playerChatIds.length,
+      parentBound: resolved.parentBound,
+      parentCount: resolved.parentChatIds.length,
+      parentContacts: resolved.parentContacts.map(({ username, name, boundAt }) => ({
+        username: username || null,
+        name: name || null,
+        boundAt: boundAt || null,
+      })),
+    };
   } catch {
-    return { isBound: false };
+    return emptyResult;
   }
 }
 
 /**
- * Відправка персональної рекомендації / вказівки лікаря гравцю (тільки лікар або адмін).
+ * Відправка персональної рекомендації / вказівки лікаря гравцю та батькам (тільки лікар або адмін).
  */
 export async function sendDoctorRecommendationAction(params: {
   playerId: string;
@@ -732,6 +803,9 @@ export async function sendDoctorRecommendationAction(params: {
   success: boolean;
   sentToTelegram: boolean;
   isBound: boolean;
+  sentToPlayer?: boolean;
+  sentToParent?: boolean;
+  deliveredCount?: number;
   error?: string;
 }> {
   try {
@@ -757,84 +831,52 @@ export async function sendDoctorRecommendationAction(params: {
     const rawDoctor = doctorName || (user as any)?.name || user.fullName;
     const docDisplayName = rawDoctor && !rawDoctor.includes("@") ? rawDoctor.trim() : "Медичний штаб";
 
-    const { data: club } = await supabase
-      .from("clubs")
-      .select("id, settings")
-      .eq("id", clubId)
-      .maybeSingle();
-
-    const clubSettings = (club?.settings as any) || {};
-    const recipientChatIds = new Set<string>();
-
-    const bindings = clubSettings.telegram_bindings || {};
-    if (bindings[playerId] && bindings[playerId].status === "active" && bindings[playerId].chatId) {
-      recipientChatIds.add(String(bindings[playerId].chatId).trim());
-    }
-
-    const parentBindings = clubSettings.parent_telegram_bindings?.[playerId];
-    if (Array.isArray(parentBindings)) {
-      for (const item of parentBindings) {
-        if (item?.status === "active" && item?.chatId) {
-          recipientChatIds.add(String(item.chatId).trim());
-        }
-      }
-    }
-
-    try {
-      const { data: bindingRows } = await supabase
+    const [{ data: club }, { data: bindingRows }, { data: guardianRows }] = await Promise.all([
+      supabase
+        .from("clubs")
+        .select("id, settings")
+        .eq("id", clubId)
+        .maybeSingle(),
+      supabase
         .from("player_telegram_bindings")
-        .select("telegram_chat_id")
+        .select("telegram_chat_id, telegram_username, created_at, status")
         .eq("player_id", playerId)
         .eq("club_id", clubId)
-        .eq("status", "active");
-      for (const b of bindingRows || []) {
-        if (b?.telegram_chat_id) {
-          recipientChatIds.add(String(b.telegram_chat_id).trim());
-        }
-      }
-    } catch {}
-
-    try {
-      const { data: guardianRows } = await supabase
+        .eq("status", "active"),
+      supabase
         .from("guardians")
-        .select("telegram_chat_id")
+        .select("telegram_chat_id, full_name, relation")
         .eq("player_id", playerId)
-        .not("telegram_chat_id", "is", null);
-      for (const g of guardianRows || []) {
-        if (g?.telegram_chat_id) {
-          recipientChatIds.add(String(g.telegram_chat_id).trim());
-        }
-      }
-    } catch {}
+        .not("telegram_chat_id", "is", null),
+    ]);
 
-    const isBound = recipientChatIds.size > 0;
-    let sentToTelegram = false;
+    const clubSettings = (club?.settings as any) || {};
+    const resolved = resolvePlayerAndParentTelegramBindings({
+      playerId,
+      clubId,
+      clubSettings,
+      playerBindingRows: bindingRows || [],
+      guardianRows: guardianRows || [],
+      memoryBindings: Array.from(memoryTelegramBindings.values()),
+    });
+
+    const isBound = resolved.isBound;
+    const deliveredChatIds = new Set<string>();
     const medTg = await getClubMedicalTelegramConfig(clubId);
     const botToken = medTg.botToken;
+
     if (isBound && botToken) {
       try {
-        const contactBlock =
-          (medTg.doctorPhone ? `📞 *Телефон лікаря:* \`${medTg.doctorPhone}\`\n` : "") +
-          (medTg.doctorTelegramUrl
-            ? `💬 *Telegram лікаря:* [Натисніть для зв'язку](${medTg.doctorTelegramUrl})\n`
-            : "");
+        const { html: messageHtml, plain: messagePlain } = formatRecommendationTelegramHtml({
+          date,
+          recommendation,
+          doctorName: docDisplayName,
+          doctorPhone: medTg.doctorPhone,
+          doctorTelegramUrl: medTg.doctorTelegramUrl,
+        });
 
-        const messageText =
-          `👨‍⚕️ *Рекомендація медичного штабу на ${date}:*\n\n` +
-          `${recommendation.trim()}\n\n` +
-          `👨‍⚕️ *Лікар:* ${docDisplayName}\n` +
-          `${contactBlock}\n` +
-          `Будь на зв’язку та дотримуйся рекомендацій!\n` +
-          `_(Ви також можете відповісти текстом прямо сюди в чат-бот — лікар побачить вашу відповідь у медичній картці)_`;
-
-        for (const chatId of recipientChatIds) {
-          const payload: Record<string, any> = {
-            chat_id: chatId,
-            text: messageText,
-            parse_mode: "Markdown",
-          };
-          if (medTg.doctorTelegramUrl) {
-            payload.reply_markup = {
+        const replyMarkup = medTg.doctorTelegramUrl
+          ? {
               inline_keyboard: [
                 [
                   {
@@ -843,23 +885,55 @@ export async function sendDoctorRecommendationAction(params: {
                   },
                 ],
               ],
-            };
+            }
+          : undefined;
+
+        for (const chatId of resolved.allChatIds) {
+          const payload: Record<string, any> = {
+            chat_id: chatId,
+            text: messageHtml,
+            parse_mode: "HTML",
+          };
+          if (replyMarkup) {
+            payload.reply_markup = replyMarkup;
           }
 
           try {
-            const tgRes = await fetch(`https://api.telegram.org/bot${botToken}/sendMessage`, {
+            let tgRes = await fetch(`https://api.telegram.org/bot${botToken}/sendMessage`, {
               method: "POST",
               headers: { "Content-Type": "application/json" },
               body: JSON.stringify(payload),
+              signal: AbortSignal.timeout(15000),
             });
-            const tgData = await tgRes.json();
+            let tgData = await tgRes.json();
+
+            if (!tgData?.ok) {
+              const fallbackPayload: Record<string, any> = {
+                chat_id: chatId,
+                text: messagePlain,
+              };
+              if (replyMarkup) {
+                fallbackPayload.reply_markup = replyMarkup;
+              }
+              tgRes = await fetch(`https://api.telegram.org/bot${botToken}/sendMessage`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify(fallbackPayload),
+                signal: AbortSignal.timeout(15000),
+              });
+              tgData = await tgRes.json();
+            }
+
             if (tgData?.ok) {
-              sentToTelegram = true;
+              deliveredChatIds.add(chatId);
             }
           } catch {}
         }
       } catch {}
     }
+
+    const delivery = summarizeDeliveryRecipients(deliveredChatIds, resolved);
+    const sentToTelegram = delivery.sentToTelegram;
 
     const store = clubSettings.wellness_entries_store || {};
     const key = `${playerId}_${date}`;
@@ -874,6 +948,8 @@ export async function sendDoctorRecommendationAction(params: {
             text: existingRec.text,
             sentAt: existingRec.sentAt || nowIso,
             sentToTelegram: Boolean(existingRec.sentToTelegram),
+            sentToPlayer: Boolean(existingRec.sentToPlayer),
+            sentToParent: Boolean(existingRec.sentToParent),
             doctor: existingRec.doctor || docDisplayName,
           },
         ]
@@ -883,6 +959,8 @@ export async function sendDoctorRecommendationAction(params: {
       text: recommendation.trim(),
       sentAt: nowIso,
       sentToTelegram,
+      sentToPlayer: delivery.sentToPlayer,
+      sentToParent: delivery.sentToParent,
       doctor: docDisplayName,
     });
 
@@ -893,6 +971,8 @@ export async function sendDoctorRecommendationAction(params: {
       doctorPhone: medTg.doctorPhone || null,
       sentAt: nowIso,
       sentToTelegram,
+      sentToPlayer: delivery.sentToPlayer,
+      sentToParent: delivery.sentToParent,
       playerReply: existingRec.playerReply || null,
       replies: existingRec.replies || [],
       sentHistory,
@@ -922,6 +1002,9 @@ export async function sendDoctorRecommendationAction(params: {
       success: true,
       sentToTelegram,
       isBound,
+      sentToPlayer: delivery.sentToPlayer,
+      sentToParent: delivery.sentToParent,
+      deliveredCount: delivery.deliveredCount,
     };
   } catch (err: any) {
     return {
