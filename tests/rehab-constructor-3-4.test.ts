@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { EXERCISE_DATABASE, filterExerciseDatabase, getExerciseById } from "../src/lib/exercise-database.ts";
+import { formatDosageString, parseExerciseDefaultDosage } from "../src/lib/exercise-dosage.ts";
 import type { PlayerCustomRehabPlan, CustomRehabPlanItem, ExerciseLoadType } from "../src/types/exercise-library.ts";
 import type { RehabCheckinData, ExerciseFeedbackItem } from "../src/types/rehab-portal.ts";
 
@@ -297,6 +298,52 @@ describe("3.4 Безпечний Конструктор ЛФК", () => {
 
       const byEn = filterExerciseDatabase({ searchQuery: "Jump Squats" });
       assert.ok(byEn.length >= 1, "Пошук за англійською назвою Jump Squats повинен знаходити вправу");
+    });
+
+    it("parseExerciseDefaultDosage та formatDosageString підставляють рідні підходи, секунди/повтори та тип навантаження", () => {
+      const calfStretch = getExerciseById("mr-lib-22");
+      assert.ok(calfStretch);
+      const parsedStretch = parseExerciseDefaultDosage(calfStretch);
+      assert.equal(parsedStretch.sets, 2);
+      assert.equal(parsedStretch.reps, "30 сек");
+      assert.equal(parsedStretch.loadType, "bodyweight");
+      assert.equal(
+        formatDosageString(parsedStretch.sets, parsedStretch.reps, parsedStretch.loadType, parsedStretch.loadValue),
+        "2 підходи × 30 сек (Власна вага)"
+      );
+
+      const wallSit = getExerciseById("knee-wall-sit-iso");
+      assert.ok(wallSit);
+      const parsedWallSit = parseExerciseDefaultDosage(wallSit);
+      assert.equal(parsedWallSit.sets, 5);
+      assert.match(parsedWallSit.reps, /45 секунд/);
+      assert.equal(parsedWallSit.loadType, "bodyweight");
+      assert.match(
+        formatDosageString(parsedWallSit.sets, parsedWallSit.reps, parsedWallSit.loadType, parsedWallSit.loadValue),
+        /^5 підходів × 45 секунд/
+      );
+
+      const passiveKnee = getExerciseById("mr-pasyvne-rozhynannya-ks");
+      assert.ok(passiveKnee);
+      const parsedPassive = parseExerciseDefaultDosage(passiveKnee);
+      assert.equal(parsedPassive.sets, 2);
+      assert.equal(parsedPassive.reps, "10 хв");
+      assert.equal(parsedPassive.loadType, "bodyweight");
+
+      const nordic = getExerciseById("ham-nordic");
+      assert.ok(nordic);
+      const parsedNordic = parseExerciseDefaultDosage(nordic);
+      assert.equal(parsedNordic.sets, 3);
+      assert.equal(parsedNordic.reps, "5-8 повторень");
+      assert.equal(parsedNordic.loadType, "rpe");
+      assert.equal(parsedNordic.loadValue, "RPE 7-8");
+
+      // Перевірка без падінь на всьому каталозі (121 вправа)
+      for (const ex of EXERCISE_DATABASE) {
+        const res = parseExerciseDefaultDosage(ex);
+        assert.ok(res.sets >= 1 && res.sets <= 10, `Некоректні підходи для ${ex.id}`);
+        assert.ok(res.reps.length > 0, `Порожні повтори/час для ${ex.id}`);
+      }
     });
   });
 });

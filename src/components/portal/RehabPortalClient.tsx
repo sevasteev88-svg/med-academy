@@ -123,6 +123,48 @@ export default function RehabPortalClient({
   const [exercises, setExercises] = useState<RehabExerciseItem[]>([]);
   const [quests, setQuests] = useState<DailyRecoveryQuest[]>([]);
   const [expandedAnimId, setExpandedAnimId] = useState<string | null>(null);
+  const [showExerciseGuide, setShowExerciseGuide] = useState<boolean>(false);
+
+  const getDailyExerciseDraftKey = (playerId: string) => {
+    const todayIso = new Date().toISOString().split("T")[0];
+    return `med_rehab_exercises_draft_${playerId}_${todayIso}`;
+  };
+
+  const saveExerciseDraft = (playerId: string | undefined, list: RehabExerciseItem[]) => {
+    if (!playerId || typeof window === "undefined") return;
+    try {
+      const payload: Record<string, { completed: boolean; pain_score: number | null }> = {};
+      for (const item of list) {
+        if (item.completed || item.pain_score != null) {
+          payload[item.id] = {
+            completed: !!item.completed,
+            pain_score: item.pain_score ?? null,
+          };
+        }
+      }
+      localStorage.setItem(getDailyExerciseDraftKey(playerId), JSON.stringify(payload));
+    } catch {}
+  };
+
+  const restoreExerciseDraft = (playerId: string | undefined, list: RehabExerciseItem[]): RehabExerciseItem[] => {
+    if (!playerId || typeof window === "undefined") return list;
+    try {
+      const raw = localStorage.getItem(getDailyExerciseDraftKey(playerId));
+      if (!raw) return list;
+      const saved = JSON.parse(raw) as Record<string, { completed?: boolean; pain_score?: number | null }>;
+      return list.map((item) => {
+        const entry = saved[item.id];
+        if (!entry) return item;
+        return {
+          ...item,
+          completed: Boolean(entry.completed),
+          pain_score: entry.pain_score ?? null,
+        };
+      });
+    } catch {
+      return list;
+    }
+  };
 
   // 1. Початковий стан полів: СТРОГО "Не обрано" (null / порожній рядок)
   const [vasScore, setVasScore] = useState<number | null>(null);
@@ -256,7 +298,7 @@ export default function RehabPortalClient({
             pain_score: null,
           };
         });
-        setExercises(customEx);
+        setExercises(restoreExerciseDraft(player.id, customEx));
       } else if (primaryInj?.location && primaryInj.location !== "other") {
         const phaseNum = (player.currentRtpPhase || 1) as RtpPhaseNumber;
         const initialEx = getExercisesForInjuryAndPhase(
@@ -264,7 +306,7 @@ export default function RehabPortalClient({
           phaseNum,
           primaryInj.diagnosis
         );
-        setExercises(initialEx);
+        setExercises(restoreExerciseDraft(player.id, initialEx));
       } else {
         // Якщо діагноз чи зона не задані — вправи не показуємо, повідомляємо «План призначить лікар»
         setExercises([]);
@@ -346,8 +388,8 @@ export default function RehabPortalClient({
 
   // Toggle Exercise completion and initialize pain rating
   const toggleExercise = (exId: string) => {
-    setExercises((prev) =>
-      prev.map((ex) => {
+    setExercises((prev) => {
+      const next = prev.map((ex) => {
         if (ex.id === exId) {
           const nextCompleted = !ex.completed;
           return {
@@ -357,15 +399,19 @@ export default function RehabPortalClient({
           };
         }
         return ex;
-      })
-    );
+      });
+      saveExerciseDraft(authenticatedPlayer?.id, next);
+      return next;
+    });
   };
 
   // Update exercise specific pain score (0-10)
   const updateExercisePain = (exId: string, score: number) => {
-    setExercises((prev) =>
-      prev.map((ex) => (ex.id === exId ? { ...ex, pain_score: score } : ex))
-    );
+    setExercises((prev) => {
+      const next = prev.map((ex) => (ex.id === exId ? { ...ex, pain_score: score } : ex));
+      saveExerciseDraft(authenticatedPlayer?.id, next);
+      return next;
+    });
   };
 
   // Toggle Quest completion
@@ -537,6 +583,11 @@ export default function RehabPortalClient({
       });
 
       if (res.success) {
+        if (typeof window !== "undefined") {
+          try {
+            localStorage.removeItem(getDailyExerciseDraftKey(authenticatedPlayer.id));
+          } catch {}
+        }
         setIsSubmitted(true);
       } else {
         alert(res.error || "Помилка відправки рапорту");
@@ -1096,6 +1147,55 @@ export default function RehabPortalClient({
         {/* TAB 1: План ЛФК та Квести відновлення */}
         {activeTab === "plan" && (
           <div className="space-y-4 animate-fadeIn">
+            {/* Collapsible Instruction Guide for Player */}
+            {exercises.length > 0 && (
+              <div className="rounded-2xl bg-sky-950/30 border border-sky-500/25 overflow-hidden">
+                <button
+                  type="button"
+                  onClick={() => setShowExerciseGuide((v) => !v)}
+                  className="w-full px-3.5 py-2.5 flex items-center justify-between gap-2 text-left hover:bg-sky-500/10 transition-colors"
+                >
+                  <span className="text-xs font-bold text-sky-300 flex items-center gap-1.5">
+                    <span>❓</span>
+                    <span>Як правильно відмітити виконання вправ?</span>
+                  </span>
+                  <span className="text-[11px] font-bold text-sky-400 shrink-0">
+                    {showExerciseGuide ? "▲ Сховати" : "▼ Підказка"}
+                  </span>
+                </button>
+
+                {showExerciseGuide && (
+                  <div className="px-3.5 pb-3.5 pt-1 border-t border-sky-500/15 space-y-2 text-[11px] text-slate-200 leading-relaxed animate-fadeIn">
+                    <ol className="list-decimal pl-4 space-y-1.5">
+                      <li>
+                        Щоб подивитися правильну техніку, натисни{" "}
+                        <strong className="text-sky-300">«📐 Анімація техніки»</strong> на картці вправи (можна увімкнути сповільнення <span className="font-mono">0.6x</span>).
+                      </li>
+                      <li>
+                        Після виконання вправи{" "}
+                        <strong className="text-emerald-300">натисни на її картку</strong>, щоб з&apos;явилася зелена галочка <span className="text-emerald-400 font-bold">✓</span>.
+                      </li>
+                      <li>
+                        Під карткою обов&apos;язково обери{" "}
+                        <strong className="text-white">рівень болю від 0 до 10</strong> (<span className="text-emerald-300">0</span> — без болю, <span className="text-amber-300">3</span> — легкий дискомфорт, <span className="text-rose-300">5+</span> — сильний біль, вправу треба зупинити).
+                      </li>
+                      <li>
+                        Коли відмітиш усі виконані вправи, прогорни вниз і натисни{" "}
+                        <strong className="text-sky-300">«Перейти до звіту самопочуття →»</strong>.
+                      </li>
+                      <li>
+                        Заповни короткі питання самопочуття і натисни{" "}
+                        <strong className="text-emerald-300">«Надіслати щоденний звіт 🚀»</strong>.
+                      </li>
+                    </ol>
+                    <p className="text-[10px] text-sky-200/80 bg-slate-950/60 border border-sky-500/20 rounded-xl px-2.5 py-2">
+                      💡 Поки не натиснеш «Надіслати щоденний звіт 🚀», лікар не побачить виконання — проте відмітки автоматично зберігаються у телефоні на сьогодні, тож можна не боятися згорнути браузер під час тренування.
+                    </p>
+                  </div>
+                )}
+              </div>
+            )}
+
             {/* Exercises List */}
             <div className="space-y-2">
               <div className="flex items-center justify-between">
@@ -1290,6 +1390,13 @@ export default function RehabPortalClient({
                     </div>
                   ))}
                 </div>
+              </div>
+            )}
+
+            {exercises.length > 0 && completedExercisesCount > 0 && (
+              <div className="px-3 py-2 rounded-xl bg-emerald-950/30 border border-emerald-500/25 text-[11px] text-emerald-200 text-center">
+                Відмічено <strong className="font-mono">{completedExercisesCount}</strong> з{" "}
+                <strong className="font-mono">{exercises.length}</strong> — щоб лікар побачив виконання, перейдіть нижче та надішліть звіт.
               </div>
             )}
 

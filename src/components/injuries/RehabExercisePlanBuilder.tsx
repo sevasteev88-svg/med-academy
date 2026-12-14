@@ -8,11 +8,11 @@ import type {
   MuscleGroup,
   CustomRehabPlanItem,
   PlayerCustomRehabPlan,
-  ExerciseLoadType,
   RehabPlanStatus,
 } from "@/types/exercise-library";
 import { EXERCISE_TYPE_LABELS, MUSCLE_GROUP_LABELS } from "@/types/exercise-library";
 import { EXERCISE_DATABASE, filterExerciseDatabase, getExerciseById } from "@/lib/exercise-database";
+import { formatDosageString, parseExerciseDefaultDosage } from "@/lib/exercise-dosage";
 import BiomechanicsPlayer from "@/components/rehab/BiomechanicsPlayer";
 import { savePlayerRehabPlanAction } from "@/actions/rehab-plan-actions";
 import { RTP_PHASES, type RtpPhaseNumber } from "@/types/rtp";
@@ -56,28 +56,6 @@ function checkPhaseMismatch(exercisePhase: string, targetRtpPhase: number): { is
   }
 
   return { isLater: false };
-}
-
-// Build human-friendly dosage string from structured inputs
-function formatDosageString(sets: number | string, reps: string, loadType?: ExerciseLoadType, loadValue?: string): string {
-  const s = sets || 3;
-  const r = reps || "10-12 повторень";
-  if (!loadType || loadType === "bodyweight") {
-    return `${s} підходи × ${r} (Власна вага)`;
-  }
-  if (loadType === "rpe") {
-    return `${s} підходи × ${r} @ ${loadValue || "RPE 6-7"}`;
-  }
-  if (loadType === "percent_bw") {
-    return `${s} підходи × ${r} (${loadValue || "10-15%"} від маси тіла)`;
-  }
-  if (loadType === "percent_1rm") {
-    return `${s} підходи × ${r} (${loadValue || "60%"} 1RM)`;
-  }
-  if (loadType === "custom_weight") {
-    return `${s} підходи × ${r} (${loadValue || "вага лікаря"})`;
-  }
-  return `${s} підходи × ${r}`;
 }
 
 export default function RehabExercisePlanBuilder({
@@ -167,10 +145,8 @@ export default function RehabExercisePlanBuilder({
   const handleAddExerciseToPlan = (ex: ExerciseLibraryItem) => {
     if (stagedExercises.some((item) => item.exerciseId === ex.id)) return;
 
-    const defaultSets = 3;
-    const defaultReps = "10-12";
-    const defaultLoadType: ExerciseLoadType = "rpe";
-    const defaultLoadVal = "RPE 6";
+    const { sets: defaultSets, reps: defaultReps, loadType: defaultLoadType, loadValue: defaultLoadVal } =
+      parseExerciseDefaultDosage(ex);
 
     const newItem: CustomRehabPlanItem = {
       exerciseId: ex.id,
