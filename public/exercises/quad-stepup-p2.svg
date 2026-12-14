@@ -1,0 +1,74 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 360" width="100%" height="100%">
+  <defs>
+    <linearGradient id="bgStp2" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#0b1728"/>
+      <stop offset="100%" stop-color="#050b14"/>
+    </linearGradient>
+    <filter id="glowGreen" x="-20%" y="-20%" width="140%" height="140%">
+      <feGaussianBlur stdDeviation="4" result="blur" />
+      <feComposite in="SourceGraphic" in2="blur" operator="over" />
+    </filter>
+  </defs>
+
+  <rect width="600" height="360" fill="url(#bgStp2)"/>
+  
+  <!-- Floor line -->
+  <line x1="40" y1="285" x2="560" y2="285" stroke="#1e293b" stroke-width="3" stroke-linecap="round"/>
+
+  <!-- Step Box / Platform -->
+  <rect x="340" y="215" width="130" height="70" rx="4" fill="#1e293b" stroke="#334155" stroke-width="2"/>
+  <rect x="335" y="210" width="140" height="12" rx="3" fill="#475569"/>
+
+  <!-- Stepped Up Position (Full Extension on Box) -->
+  <!-- Head: (390, 55) -->
+  <circle cx="390" cy="55" r="18" fill="#475569"/>
+
+  <!-- Vertical Torso: Shoulders (390, 75) to Pelvis (390, 140) -->
+  <line x1="390" y1="75" x2="390" y2="140" stroke="#64748b" stroke-width="16" stroke-linecap="round"/>
+
+  <!-- Plumb alignment line on platform (180°) -->
+  <line x1="390" y1="45" x2="390" y2="215" stroke="#22c55e" stroke-width="2" stroke-dasharray="6,4" opacity="0.6"/>
+
+  <!-- Pelvis Pivot Point (390, 140) -->
+  <circle cx="390" cy="140" r="12" fill="#22c55e" stroke="#16a34a" stroke-width="3"/>
+
+  <!-- Support Leg locked straight: Pelvis (390, 140) to Knee (390, 175) to Foot (390, 210) -->
+  <line x1="390" y1="140" x2="390" y2="175" stroke="#94a3b8" stroke-width="15" stroke-linecap="round"/>
+  <circle cx="390" cy="175" r="9" fill="#38bdf8" stroke="#0ea5e9" stroke-width="2"/>
+  <line x1="390" y1="175" x2="390" y2="210" stroke="#94a3b8" stroke-width="13" stroke-linecap="round"/>
+  <path d="M 375 210 L 415 210 L 415 204 L 380 204 Z" fill="#64748b"/>
+
+  <!-- Muscle activation glow: Working Quad & Glute -->
+  <path d="M 382 145 L 382 185" stroke="#22c55e" stroke-width="6" stroke-linecap="round" filter="url(#glowGreen)"/>
+  <text x="320" y="165" fill="#4ade80" font-family="system-ui, sans-serif" font-size="10.5" font-weight="700">Фінішний блок</text>
+
+  <!-- Non-working leg flexed slightly in air or standing beside: Pelvis (390, 140) to Knee (425, 170) to Ankle (425, 205) -->
+  <line x1="390" y1="140" x2="425" y2="170" stroke="#38bdf8" stroke-width="11" stroke-linecap="round" opacity="0.85"/>
+  <circle cx="425" cy="170" r="7" fill="#0ea5e9"/>
+  <line x1="425" y1="170" x2="425" y2="205" stroke="#38bdf8" stroke-width="9" stroke-linecap="round" opacity="0.85"/>
+  <circle cx="425" cy="205" r="5" fill="#38bdf8"/>
+
+  <!-- Target Alignment Badge -->
+  <rect x="420" y="30" width="150" height="30" rx="8" fill="rgba(34,197,94,0.15)" stroke="#22c55e" stroke-width="1.5"/>
+  <text x="495" y="50" fill="#4ade80" font-family="system-ui, sans-serif" font-size="12" font-weight="700" text-anchor="middle">Кут 180° (Степ-блок)</text>
+
+  <!-- Phase Badge -->
+  <g transform="translate(30, 30)">
+    <rect width="210" height="32" rx="8" fill="#1e293b" stroke="#22c55e" stroke-width="1.5"/>
+    <circle cx="20" cy="16" r="6" fill="#22c55e"/>
+    <text x="36" y="21" fill="#4ade80" font-family="system-ui, sans-serif" font-size="13" font-weight="700">ФАЗА 2: ПОВНИЙ ВИХІД ВГОРУ</text>
+  </g>
+
+  <!-- Clinical Indicator -->
+  <g transform="translate(30, 75)">
+    <text x="0" y="0" fill="#94a3b8" font-family="system-ui, sans-serif" font-size="12" font-weight="500">
+      • Повне випрямлення опорного коліна та кульшового суглоба на платформі
+    </text>
+    <text x="0" y="20" fill="#94a3b8" font-family="system-ui, sans-serif" font-size="12" font-weight="500">
+      • Підйом без відштовхування нижньою ногою (акцент на опорний квадрицепс)
+    </text>
+    <text x="0" y="40" fill="#4ade80" font-family="system-ui, sans-serif" font-size="11.5" font-weight="600">
+      • Повільне контрольоване опускання назад (ексцентрика 2-3 сек)
+    </text>
+  </g>
+</svg>

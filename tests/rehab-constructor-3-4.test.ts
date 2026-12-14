@@ -1,6 +1,8 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { EXERCISE_DATABASE, filterExerciseDatabase } from "../src/lib/exercise-database.ts";
+import fs from "node:fs";
+import path from "node:path";
+import { EXERCISE_DATABASE, filterExerciseDatabase, getExerciseById } from "../src/lib/exercise-database.ts";
 import type { PlayerCustomRehabPlan, CustomRehabPlanItem, ExerciseLoadType } from "../src/types/exercise-library.ts";
 import type { RehabCheckinData, ExerciseFeedbackItem } from "../src/types/rehab-portal.ts";
 
@@ -158,9 +160,14 @@ describe("3.4 Безпечний Конструктор ЛФК", () => {
 
   // 4. Поле «Джерело» у вправ. Формулювання "золотий стандарт" замінено на нейтральні
   describe("4. Поле Джерело та нейтральні формулювання", () => {
-    it("всі вправи мають заповнене поле source", () => {
+    it("всі вправи мають заповнене поле source без загальних заглушок", () => {
       for (const ex of EXERCISE_DATABASE) {
         assert.ok(ex.source && ex.source.trim().length > 0, `Вправа ${ex.id} не має джерела source`);
+        assert.doesNotMatch(
+          ex.source,
+          /MedRehab Clinical Protocol/i,
+          `Вправа ${ex.id} має загальну заглушку замість наукового джерела: "${ex.source}"`
+        );
       }
     });
 
@@ -233,6 +240,63 @@ describe("3.4 Безпечний Конструктор ЛФК", () => {
       assert.equal(severePainEx?.length, 1);
       assert.equal(severePainEx?.[0].exercise_name, "Нордичні опускання");
       assert.equal(severePainEx?.[0].pain_score, 6);
+    });
+  });
+
+  // 6. Розширена бібліотека (medrehab-app + med-academy) та SVG-анімації
+  describe("6. Розширена бібліотека вправ та біомеханічні SVG-анімації", () => {
+    it("містить щонайменше 120 унікальних вправ без дублювання ID", () => {
+      assert.ok(
+        EXERCISE_DATABASE.length >= 120,
+        `Очікувалось >= 120 вправ, отримано ${EXERCISE_DATABASE.length}`
+      );
+      const ids = new Set(EXERCISE_DATABASE.map((e) => e.id));
+      assert.equal(ids.size, EXERCISE_DATABASE.length, "Виявлено дублікати ID в EXERCISE_DATABASE");
+    });
+
+    it("getExerciseById знаходить як базові, так і імпортовані вправи, а збагачені вправи мають keyframes", () => {
+      const enrichedIds = [
+        "knee-quad-sets",
+        "ham-nordic",
+        "ankle-eccentric-heel-drop",
+        "groin-copenhagen-short",
+      ];
+      for (const id of enrichedIds) {
+        const ex = getExerciseById(id);
+        assert.ok(ex, `Вправа ${id} не знайдена через getExerciseById`);
+        assert.ok(
+          ex.keyframes && ex.keyframes.length >= 2,
+          `Збагачена вправа ${id} повинна мати щонайменше 2 кадри анімації`
+        );
+      }
+
+      const importedSample = EXERCISE_DATABASE.find((e) => e.id.startsWith("mr-"));
+      assert.ok(importedSample, "Повинні бути імпортовані вправи з префіксом mr-");
+      assert.equal(getExerciseById(importedSample.id)?.id, importedSample.id);
+    });
+
+    it("усі файли SVG у keyframes реально існують у папці public/", () => {
+      for (const ex of EXERCISE_DATABASE) {
+        for (const kf of ex.keyframes || []) {
+          const relPath = kf.img.replace(/^\//, "");
+          const absPath = path.join(process.cwd(), "public", relPath);
+          assert.ok(
+            fs.existsSync(absPath),
+            `Відсутній SVG-файл для вправи ${ex.id}: ${absPath}`
+          );
+        }
+      }
+    });
+
+    it("filterExerciseDatabase фільтрує за exerciseType та знаходить за nameEn", () => {
+      const plyo = filterExerciseDatabase({ exerciseType: "plyometric" });
+      assert.ok(plyo.length >= 5, "Очікується щонайменше 5 пліометричних вправ");
+      for (const ex of plyo) {
+        assert.equal(ex.exerciseType, "plyometric");
+      }
+
+      const byEn = filterExerciseDatabase({ searchQuery: "Jump Squats" });
+      assert.ok(byEn.length >= 1, "Пошук за англійською назвою Jump Squats повинен знаходити вправу");
     });
   });
 });

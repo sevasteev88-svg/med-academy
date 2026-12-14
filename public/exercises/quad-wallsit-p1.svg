@@ -1,0 +1,62 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 360" width="100%" height="100%">
+  <defs>
+    <linearGradient id="bgWs1" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#0b1728"/>
+      <stop offset="100%" stop-color="#050b14"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="600" height="360" fill="url(#bgWs1)"/>
+  
+  <!-- Floor line -->
+  <line x1="40" y1="285" x2="560" y2="285" stroke="#1e293b" stroke-width="3" stroke-linecap="round"/>
+
+  <!-- Vertical Wall (Left side: x=210) -->
+  <line x1="210" y1="80" x2="210" y2="285" stroke="#475569" stroke-width="6"/>
+  <!-- Wall hash marks -->
+  <line x1="195" y1="120" x2="210" y2="105" stroke="#334155" stroke-width="2"/>
+  <line x1="195" y1="160" x2="210" y2="145" stroke="#334155" stroke-width="2"/>
+  <line x1="195" y1="200" x2="210" y2="185" stroke="#334155" stroke-width="2"/>
+  <line x1="195" y1="240" x2="210" y2="225" stroke="#334155" stroke-width="2"/>
+  <text x="185" y="100" fill="#64748b" font-family="system-ui, sans-serif" font-size="10" font-weight="600" text-anchor="middle">Стіна</text>
+
+  <!-- Wall Sit Phase 1 (Starting slide down) -->
+  <!-- Head touching wall: (225, 115) -->
+  <circle cx="225" cy="115" r="18" fill="#475569"/>
+
+  <!-- Back against wall: Shoulders (220, 135) to Pelvis (220, 195) -->
+  <line x1="220" y1="135" x2="220" y2="195" stroke="#64748b" stroke-width="16" stroke-linecap="round"/>
+  <circle cx="220" cy="195" r="13" fill="#334155"/>
+
+  <!-- Thighs angled down: Pelvis (220, 195) to Knee (265, 235) -->
+  <line x1="220" y1="195" x2="265" y2="235" stroke="#94a3b8" stroke-width="15" stroke-linecap="round"/>
+  <circle cx="265" cy="235" r="9" fill="#38bdf8" stroke="#0ea5e9" stroke-width="2"/>
+
+  <!-- Shins forward: Knee (265, 235) to Ankle (300, 280) -->
+  <line x1="265" y1="235" x2="300" y2="280" stroke="#94a3b8" stroke-width="13" stroke-linecap="round"/>
+  <path d="M 290 285 L 330 285 L 330 278 L 295 278 Z" fill="#64748b"/>
+
+  <!-- Slide down arrow indicator -->
+  <path d="M 240 160 L 240 185 M 235 180 L 240 185 L 245 180" stroke="#38bdf8" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <!-- Phase Badge -->
+  <g transform="translate(30, 30)">
+    <rect width="200" height="32" rx="8" fill="#1e293b" stroke="#334155" stroke-width="1"/>
+    <circle cx="20" cy="16" r="6" fill="#94a3b8"/>
+    <text x="36" y="21" fill="#f1f5f9" font-family="system-ui, sans-serif" font-size="13" font-weight="700">ФАЗА 1: ПРИТИСК ДО СТІНИ</text>
+  </g>
+
+  <!-- Clinical Indicator -->
+  <g transform="translate(30, 75)">
+    <text x="0" y="0" fill="#94a3b8" font-family="system-ui, sans-serif" font-size="12" font-weight="500">
+      • Спина, лопатки та таз щільно притиснуті до рівної стіни
+    </text>
+    <text x="0" y="20" fill="#94a3b8" font-family="system-ui, sans-serif" font-size="12" font-weight="500">
+      • Стопи винесені вперед на ~40–50 см від стіни
+    </text>
+  </g>
+
+  <!-- Status tag -->
+  <rect x="420" y="30" width="150" height="28" rx="6" fill="rgba(100,116,139,0.2)" stroke="#475569" stroke-width="1"/>
+  <text x="495" y="49" fill="#94a3b8" font-family="system-ui, sans-serif" font-size="11" font-weight="700" text-anchor="middle">Підготовка ковзання</text>
+</svg>

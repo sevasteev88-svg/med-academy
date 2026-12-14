@@ -14,7 +14,9 @@ import {
   getExercisesForInjuryAndPhase,
   buildRecoveryQuests,
 } from "@/lib/rehab-exercises";
+import { getExerciseById } from "@/lib/exercise-database";
 import type { RehabExerciseItem, DailyRecoveryQuest } from "@/types/rehab-portal";
+import BiomechanicsPlayer from "@/components/rehab/BiomechanicsPlayer";
 import {
   LOCATION_UA,
   INJURY_TYPE_UA,
@@ -120,6 +122,7 @@ export default function RehabPortalClient({
   // Exercises & Quests state
   const [exercises, setExercises] = useState<RehabExerciseItem[]>([]);
   const [quests, setQuests] = useState<DailyRecoveryQuest[]>([]);
+  const [expandedAnimId, setExpandedAnimId] = useState<string | null>(null);
 
   // 1. Початковий стан полів: СТРОГО "Не обрано" (null / порожній рядок)
   const [vasScore, setVasScore] = useState<number | null>(null);
@@ -237,16 +240,22 @@ export default function RehabPortalClient({
       setActiveTab("plan");
       // 10. План ЛФК прив'язаний до конкретного діагнозу/локалізації
       if (player.customRehabPlan && player.customRehabPlan.exercises?.length > 0) {
-        const customEx = player.customRehabPlan.exercises.map((e: any) => ({
-          id: e.exerciseId || e.id || `ex-${Math.random()}`,
-          name: e.name,
-          setsReps: e.setsReps,
-          targetArea: e.targetArea,
-          technique: e.technique,
-          source: e.source,
-          completed: false,
-          pain_score: null,
-        }));
+        const customEx = player.customRehabPlan.exercises.map((e: any) => {
+          const exId = e.exerciseId || e.id || `ex-${Math.random()}`;
+          const catalogEx = getExerciseById(exId);
+          return {
+            id: exId,
+            name: e.name,
+            setsReps: e.setsReps,
+            targetArea: e.targetArea,
+            technique: e.technique,
+            source: e.source,
+            targetAngle: e.targetAngle ?? catalogEx?.targetAngle,
+            keyframes: e.keyframes ?? catalogEx?.keyframes,
+            completed: false,
+            pain_score: null,
+          };
+        });
         setExercises(customEx);
       } else if (primaryInj?.location && primaryInj.location !== "other") {
         const phaseNum = (player.currentRtpPhase || 1) as RtpPhaseNumber;
@@ -1144,12 +1153,39 @@ export default function RehabPortalClient({
                                 📖 {ex.source}
                               </p>
                             )}
+                            {ex.keyframes && ex.keyframes.length > 0 && (
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setExpandedAnimId(expandedAnimId === ex.id ? null : ex.id);
+                                }}
+                                className="mt-2 inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 text-sky-300 border border-sky-500/30 text-[10px] font-bold transition-all"
+                              >
+                                <span>📐</span>
+                                <span>
+                                  {expandedAnimId === ex.id ? "Сховати анімацію" : "Анімація техніки"}
+                                </span>
+                              </button>
+                            )}
                           </div>
                         </div>
                         <span className="text-[9px] px-2 py-0.5 rounded-full bg-slate-900 border border-white/10 text-slate-400 shrink-0">
                           {ex.targetArea?.split(" ")[0]}
                         </span>
                       </div>
+
+                      {expandedAnimId === ex.id && ex.keyframes && ex.keyframes.length > 0 && (
+                        <div className="mt-3" onClick={(e) => e.stopPropagation()}>
+                          <BiomechanicsPlayer
+                            keyframes={ex.keyframes}
+                            targetAngle={ex.targetAngle}
+                            exerciseName={ex.name}
+                            autoPlay
+                            compact
+                          />
+                        </div>
+                      )}
 
                       {/* Оцінка болю після вправи (0-10) */}
                       {ex.completed && (

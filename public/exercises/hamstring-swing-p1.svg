@@ -1,0 +1,61 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 360" width="100%" height="100%">
+  <defs>
+    <linearGradient id="bgSw1" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#0b1728"/>
+      <stop offset="100%" stop-color="#050b14"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="600" height="360" fill="url(#bgSw1)"/>
+  
+  <!-- Floor line -->
+  <line x1="40" y1="285" x2="560" y2="285" stroke="#1e293b" stroke-width="3" stroke-linecap="round"/>
+
+  <!-- Kettlebell Swing Phase 1 (Backswing Hinge) -->
+  <!-- Pelvis pushed far back: (230, 205) -->
+  <circle cx="230" cy="205" r="13" fill="#334155"/>
+
+  <!-- Torso hinged forward 50°: Pelvis (230, 205) to Shoulders (320, 150) -->
+  <line x1="230" y1="205" x2="320" y2="150" stroke="#64748b" stroke-width="16" stroke-linecap="round"/>
+  <!-- Head: (345, 135) -->
+  <circle cx="345" cy="135" r="18" fill="#475569"/>
+
+  <!-- Thighs: Hip (230, 205) to Knee (275, 240) -->
+  <line x1="230" y1="205" x2="275" y2="240" stroke="#94a3b8" stroke-width="15" stroke-linecap="round"/>
+  <circle cx="275" cy="240" r="9" fill="#38bdf8" stroke="#0ea5e9" stroke-width="2"/>
+
+  <!-- Vertical Shins: Knee (275, 240) to Ankle (280, 280) -->
+  <line x1="275" y1="240" x2="280" y2="280" stroke="#94a3b8" stroke-width="13" stroke-linecap="round"/>
+  <path d="M 265 285 L 305 285 L 305 278 L 270 278 Z" fill="#64748b"/>
+
+  <!-- Arms swinging kettlebell deep between thighs: Shoulders (320, 150) to Hands (230, 235) -->
+  <line x1="320" y1="150" x2="230" y2="235" stroke="#64748b" stroke-width="8" stroke-linecap="round"/>
+
+  <!-- Kettlebell (under hips) -->
+  <circle cx="215" cy="245" r="14" fill="#0ea5e9"/>
+  <path d="M 210 232 L 210 226 L 220 226 L 220 232" fill="none" stroke="#38bdf8" stroke-width="3"/>
+
+  <!-- Backward arrow showing backswing direction -->
+  <path d="M 280 230 L 250 235 M 258 228 L 250 235 L 258 240" stroke="#38bdf8" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <!-- Phase Badge -->
+  <g transform="translate(30, 30)">
+    <rect width="210" height="32" rx="8" fill="#1e293b" stroke="#334155" stroke-width="1"/>
+    <circle cx="20" cy="16" r="6" fill="#94a3b8"/>
+    <text x="36" y="21" fill="#f1f5f9" font-family="system-ui, sans-serif" font-size="13" font-weight="700">ФАЗА 1: ЗАМАХ (HIP HINGE)</text>
+  </g>
+
+  <!-- Clinical Indicator -->
+  <g transform="translate(30, 75)">
+    <text x="0" y="0" fill="#94a3b8" font-family="system-ui, sans-serif" font-size="12" font-weight="500">
+      • Замах за рахунок потужного згинання в тазу, а не присідання
+    </text>
+    <text x="0" y="20" fill="#94a3b8" font-family="system-ui, sans-serif" font-size="12" font-weight="500">
+      • Гиря проходить високо між стегнами, передпліччя торкаються паху
+    </text>
+  </g>
+
+  <!-- Status tag -->
+  <rect x="420" y="30" width="150" height="28" rx="6" fill="rgba(100,116,139,0.2)" stroke="#475569" stroke-width="1"/>
+  <text x="495" y="49" fill="#94a3b8" font-family="system-ui, sans-serif" font-size="11" font-weight="700" text-anchor="middle">Зарядка пружини</text>
+</svg>

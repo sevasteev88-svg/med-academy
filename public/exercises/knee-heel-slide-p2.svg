@@ -1,0 +1,77 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 360" width="100%" height="100%">
+  <defs>
+    <linearGradient id="bgKhs2" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#0b1728"/>
+      <stop offset="100%" stop-color="#050b14"/>
+    </linearGradient>
+    <filter id="glowSlide" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur stdDeviation="6" result="blur"/>
+      <feComposite in="SourceGraphic" in2="blur" operator="over"/>
+    </filter>
+  </defs>
+
+  <rect width="600" height="360" fill="url(#bgKhs2)"/>
+  
+  <!-- Mat / Floor line -->
+  <line x1="40" y1="285" x2="560" y2="285" stroke="#1e293b" stroke-width="3" stroke-linecap="round"/>
+
+  <!-- Heel Slide Phase 2: Maximum Knee Flexion (90°-105°) -->
+  <!-- Pillow / Head: (130, 260) -->
+  <ellipse cx="130" cy="275" rx="20" ry="10" fill="#334155"/>
+  <circle cx="140" cy="255" r="16" fill="#475569"/>
+
+  <!-- Torso supine flat: Shoulders (160, 265) to Pelvis (270, 265) -->
+  <line x1="160" y1="265" x2="270" y2="265" stroke="#64748b" stroke-width="16" stroke-linecap="round"/>
+  <circle cx="270" cy="265" r="13" fill="#334155"/>
+
+  <!-- Deeply Flexed Leg:
+       Pelvis (270, 265) to Knee (335, 185)
+       Knee (335, 185) to Ankle / Heel (375, 275) -->
+  <line x1="270" y1="265" x2="335" y2="185" stroke="#94a3b8" stroke-width="14" stroke-linecap="round"/>
+  
+  <!-- Lower leg / shin (Green mobility glow) -->
+  <line x1="335" y1="185" x2="375" y2="275" stroke="#22c55e" stroke-width="14" stroke-linecap="round" filter="url(#glowSlide)"/>
+  
+  <!-- Knee Joint Marker with Flexion Arc -->
+  <circle cx="335" cy="185" r="10" fill="#22c55e" stroke="#16a34a" stroke-width="2.5"/>
+  <circle cx="375" cy="275" r="8" fill="#38bdf8" stroke="#0ea5e9" stroke-width="2"/>
+
+  <!-- Slider / towel patch under heel at new position -->
+  <rect x="360" y="280" width="40" height="4" rx="2" fill="#38bdf8" opacity="0.8"/>
+  <!-- Foot flat in flexion -->
+  <path d="M 370 275 L 405 275 L 398 265 L 368 265 Z" fill="#22c55e"/>
+
+  <!-- Flexion Angle Protractor at Knee (~95°-100°) -->
+  <path d="M 335 185 L 310 215 A 35 35 0 0 0 350 220 Z" fill="rgba(56, 189, 248, 0.2)" stroke="#38bdf8" stroke-width="1.5"/>
+  <text x="350" y="175" fill="#38bdf8" font-family="system-ui, sans-serif" font-size="12" font-weight="700">95°-105° згинання</text>
+
+  <!-- Slide distance track line from starting point (480) to current (375) -->
+  <line x1="480" y1="282" x2="385" y2="282" stroke="#22c55e" stroke-width="2" stroke-dasharray="3,3"/>
+  <circle cx="480" cy="282" r="3" fill="#64748b"/>
+  <text x="430" y="305" fill="#22c55e" font-family="system-ui, sans-serif" font-size="10" font-weight="600">Ковзання до сідниці</text>
+
+  <!-- Hands assisting with towel strap / hands-on -->
+  <line x1="190" y1="255" x2="330" y2="225" stroke="#64748b" stroke-width="6" stroke-linecap="round"/>
+  <circle cx="330" cy="225" r="5" fill="#38bdf8"/>
+
+  <!-- Phase Badge -->
+  <g transform="translate(30, 30)">
+    <rect width="275" height="32" rx="8" fill="#1e293b" stroke="#22c55e" stroke-width="1.5"/>
+    <circle cx="20" cy="16" r="6" fill="#22c55e"/>
+    <text x="36" y="21" fill="#f1f5f9" font-family="system-ui, sans-serif" font-size="13" font-weight="700">ФАЗА 2: ФІКСАЦІЯ ЗГИНАННЯ</text>
+  </g>
+
+  <!-- Clinical Indicator -->
+  <g transform="translate(30, 75)">
+    <text x="0" y="0" fill="#22c55e" font-family="system-ui, sans-serif" font-size="12" font-weight="600">
+      • Плавно підтягуйте п'яту до сідниці до відчуття легкого опору
+    </text>
+    <text x="0" y="20" fill="#e2e8f0" font-family="system-ui, sans-serif" font-size="12" font-weight="500">
+      • Утримайте кінцеве положення 3-5 сек, уникайте різкого болю
+    </text>
+  </g>
+
+  <!-- Focus Tag -->
+  <rect x="420" y="30" width="150" height="28" rx="6" fill="rgba(34,197,94,0.15)" stroke="#22c55e" stroke-width="1"/>
+  <text x="495" y="49" fill="#22c55e" font-family="system-ui, sans-serif" font-size="11" font-weight="700" text-anchor="middle">Ковзання п'ятки</text>
+</svg>

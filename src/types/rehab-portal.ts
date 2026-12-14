@@ -1,3 +1,5 @@
+import type { ExerciseKeyframe } from "@/types/exercise-library";
+
 export interface RehabExerciseItem {
   id: string;
   name: string;
@@ -7,6 +9,8 @@ export interface RehabExerciseItem {
   completed?: boolean;
   pain_score?: number | null; // 0-10 після виконання вправи
   source?: string;
+  targetAngle?: string;
+  keyframes?: ExerciseKeyframe[];
 }
 
 export interface ExerciseFeedbackItem {

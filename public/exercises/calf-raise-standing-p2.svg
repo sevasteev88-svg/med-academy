@@ -1,0 +1,69 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 360" width="100%" height="100%">
+  <defs>
+    <linearGradient id="bgCrs2" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#0b1728"/>
+      <stop offset="100%" stop-color="#050b14"/>
+    </linearGradient>
+    <filter id="glowGreen" x="-20%" y="-20%" width="140%" height="140%">
+      <feGaussianBlur stdDeviation="4" result="blur" />
+      <feComposite in="SourceGraphic" in2="blur" operator="over" />
+    </filter>
+  </defs>
+
+  <rect width="600" height="360" fill="url(#bgCrs2)"/>
+  
+  <!-- Floor line -->
+  <line x1="40" y1="285" x2="560" y2="285" stroke="#1e293b" stroke-width="3" stroke-linecap="round"/>
+
+  <!-- Standing Calf Raise Phase 2: High Heel Raise (Plantarflexion) -->
+  <!-- Body elevated ~25px: Head (300, 80) -->
+  <circle cx="300" cy="80" r="18" fill="#475569"/>
+
+  <!-- Torso: Shoulders (300, 100) to Pelvis (300, 170) -->
+  <line x1="300" y1="100" x2="300" y2="170" stroke="#64748b" stroke-width="16" stroke-linecap="round"/>
+  <circle cx="300" cy="170" r="13" fill="#334155"/>
+
+  <!-- Thighs straight: Pelvis (300, 170) to Knee (300, 215) -->
+  <line x1="300" y1="170" x2="300" y2="215" stroke="#94a3b8" stroke-width="15" stroke-linecap="round"/>
+  <circle cx="300" cy="215" r="9" fill="#38bdf8" stroke="#0ea5e9" stroke-width="2"/>
+
+  <!-- Calves & Shins: Knee (300, 215) to Ankle (300, 255) -->
+  <line x1="300" y1="215" x2="300" y2="255" stroke="#94a3b8" stroke-width="14" stroke-linecap="round"/>
+
+  <!-- Squeezed Gastrocnemius Muscle (Calf diamond belly) with green glow -->
+  <ellipse cx="292" cy="228" rx="13" ry="16" fill="#22c55e" filter="url(#glowGreen)"/>
+  <text x="215" y="232" fill="#4ade80" font-family="system-ui, sans-serif" font-size="11" font-weight="700">Литковий м'яз (пік скорочення)</text>
+
+  <!-- Foot in Plantarflexion: Heel (295, 255) elevated 30px off floor, ball of foot (315, 285) on floor -->
+  <line x1="295" y1="255" x2="315" y2="285" stroke="#64748b" stroke-width="14" stroke-linecap="round"/>
+  <circle cx="315" cy="285" r="7" fill="#38bdf8"/>
+
+  <!-- Heel elevation indicator -->
+  <line x1="280" y1="285" x2="295" y2="285" stroke="#22c55e" stroke-width="1.5" stroke-dasharray="3,2"/>
+  <line x1="295" y1="260" x2="295" y2="285" stroke="#22c55e" stroke-width="2"/>
+  <text x="265" y="275" fill="#4ade80" font-family="system-ui, sans-serif" font-size="10" font-weight="700">+5–8 см</text>
+
+  <!-- Target Alignment Badge -->
+  <rect x="420" y="30" width="150" height="30" rx="8" fill="rgba(34,197,94,0.15)" stroke="#22c55e" stroke-width="1.5"/>
+  <text x="495" y="50" fill="#4ade80" font-family="system-ui, sans-serif" font-size="12" font-weight="700" text-anchor="middle">Піковий підйом</text>
+
+  <!-- Phase Badge -->
+  <g transform="translate(30, 30)">
+    <rect width="210" height="32" rx="8" fill="#1e293b" stroke="#22c55e" stroke-width="1.5"/>
+    <circle cx="20" cy="16" r="6" fill="#22c55e"/>
+    <text x="36" y="21" fill="#4ade80" font-family="system-ui, sans-serif" font-size="13" font-weight="700">ФАЗА 2: ПІДЙОМ НА НОСКИ</text>
+  </g>
+
+  <!-- Clinical Indicator -->
+  <g transform="translate(30, 75)">
+    <text x="0" y="0" fill="#94a3b8" font-family="system-ui, sans-serif" font-size="12" font-weight="500">
+      • Максимальний підйом на перший та другий пальці стопи
+    </text>
+    <text x="0" y="20" fill="#94a3b8" font-family="system-ui, sans-serif" font-size="12" font-weight="500">
+      • Запобігати завалюванню стопи назовні (тиск через основу великого пальця)
+    </text>
+    <text x="0" y="40" fill="#4ade80" font-family="system-ui, sans-serif" font-size="11.5" font-weight="600">
+      • Фіксація у верхній точці на 1–2 сек
+    </text>
+  </g>
+</svg>

@@ -1,0 +1,66 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 360" width="100%" height="100%">
+  <defs>
+    <linearGradient id="bgBtf1" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#0b1728"/>
+      <stop offset="100%" stop-color="#050b14"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="600" height="360" fill="url(#bgBtf1)"/>
+  
+  <!-- Floor line & Mat -->
+  <line x1="40" y1="285" x2="560" y2="285" stroke="#1e293b" stroke-width="3" stroke-linecap="round"/>
+  <rect x="70" y="280" width="460" height="8" rx="4" fill="#334155"/>
+
+  <!-- Butterfly Stretch Starting Position (Seated tall) -->
+  <!-- Head: (300, 115) -->
+  <circle cx="300" cy="115" r="18" fill="#475569"/>
+
+  <!-- Vertical Spine/Torso: Shoulders (300, 135) to Pelvis on floor (300, 240) -->
+  <line x1="300" y1="135" x2="300" y2="240" stroke="#64748b" stroke-width="16" stroke-linecap="round"/>
+  <circle cx="300" cy="240" r="13" fill="#334155"/>
+
+  <!-- Feet together near groin: (300, 275) -->
+  <ellipse cx="300" cy="275" rx="14" ry="8" fill="#38bdf8"/>
+
+  <!-- Left Thigh (Bent ~45° up): Pelvis (300, 240) to Left Knee (220, 235) -->
+  <line x1="300" y1="240" x2="220" y2="235" stroke="#94a3b8" stroke-width="15" stroke-linecap="round"/>
+  <circle cx="220" cy="235" r="9" fill="#38bdf8" stroke="#0ea5e9" stroke-width="2"/>
+  <!-- Left Shin to feet: (220, 235) to (300, 275) -->
+  <line x1="220" y1="235" x2="300" y2="275" stroke="#94a3b8" stroke-width="13" stroke-linecap="round"/>
+
+  <!-- Right Thigh (Bent ~45° up): Pelvis (300, 240) to Right Knee (380, 235) -->
+  <line x1="300" y1="240" x2="380" y2="235" stroke="#94a3b8" stroke-width="15" stroke-linecap="round"/>
+  <circle cx="380" cy="235" r="9" fill="#38bdf8" stroke="#0ea5e9" stroke-width="2"/>
+  <!-- Right Shin to feet: (380, 235) to (300, 275) -->
+  <line x1="380" y1="235" x2="300" y2="275" stroke="#94a3b8" stroke-width="13" stroke-linecap="round"/>
+
+  <!-- Hands holding ankles/feet -->
+  <line x1="300" y1="150" x2="290" y2="265" stroke="#64748b" stroke-width="7" stroke-linecap="round"/>
+  <circle cx="290" cy="265" r="5" fill="#475569"/>
+
+  <!-- Downward knee lowering arrows -->
+  <path d="M 215 220 L 215 250 M 210 242 L 215 250 L 220 242" stroke="#22c55e" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M 385 220 L 385 250 M 380 242 L 385 250 L 390 242" stroke="#22c55e" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <!-- Phase Badge -->
+  <g transform="translate(30, 30)">
+    <rect width="210" height="32" rx="8" fill="#1e293b" stroke="#334155" stroke-width="1"/>
+    <circle cx="20" cy="16" r="6" fill="#94a3b8"/>
+    <text x="36" y="21" fill="#f1f5f9" font-family="system-ui, sans-serif" font-size="13" font-weight="700">ФАЗА 1: ВИХІДНА ПОЗИЦІЯ</text>
+  </g>
+
+  <!-- Clinical Indicator -->
+  <g transform="translate(30, 75)">
+    <text x="0" y="0" fill="#94a3b8" font-family="system-ui, sans-serif" font-size="12" font-weight="500">
+      • Сидячи з прямою спиною, підошви стоп з'єднані разом
+    </text>
+    <text x="0" y="20" fill="#94a3b8" font-family="system-ui, sans-serif" font-size="12" font-weight="500">
+      • Коліна вільно розведені в сторони, хребет витягнутий вгору
+    </text>
+  </g>
+
+  <!-- Status tag -->
+  <rect x="420" y="30" width="150" height="28" rx="6" fill="rgba(100,116,139,0.2)" stroke="#475569" stroke-width="1"/>
+  <text x="495" y="49" fill="#94a3b8" font-family="system-ui, sans-serif" font-size="11" font-weight="700" text-anchor="middle">Положення стоп</text>
+</svg>

@@ -1,0 +1,78 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 360" width="100%" height="100%">
+  <defs>
+    <linearGradient id="bgCgb2" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#0b1728"/>
+      <stop offset="100%" stop-color="#050b14"/>
+    </linearGradient>
+    <filter id="glowGlute" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur stdDeviation="6" result="blur"/>
+      <feComposite in="SourceGraphic" in2="blur" operator="over"/>
+    </filter>
+  </defs>
+
+  <rect width="600" height="360" fill="url(#bgCgb2)"/>
+  
+  <!-- Mat / Floor line -->
+  <line x1="40" y1="285" x2="560" y2="285" stroke="#1e293b" stroke-width="3" stroke-linecap="round"/>
+
+  <!-- Glute Bridge Phase 2: Peak Pelvic Extension (Straight Line Knee-Hip-Shoulder) -->
+  <!-- Pillow / Head: (140, 260) -->
+  <ellipse cx="140" cy="275" rx="20" ry="10" fill="#334155"/>
+  <circle cx="150" cy="255" r="16" fill="#475569"/>
+
+  <!-- Shoulders grounded on mat: (180, 265) -->
+  <circle cx="180" cy="265" r="10" fill="#334155"/>
+  <!-- Arms supporting on floor -->
+  <line x1="180" y1="265" x2="270" y2="275" stroke="#475569" stroke-width="8" stroke-linecap="round"/>
+  <circle cx="270" cy="275" r="5" fill="#38bdf8"/>
+
+  <!-- Straight Diagonal Axis from Shoulders (180, 265) through Pelvis (285, 205) to Knees (390, 185):
+       Torso: Shoulders (180, 265) to Pelvis (285, 205) -->
+  <line x1="180" y1="265" x2="285" y2="205" stroke="#64748b" stroke-width="16" stroke-linecap="round"/>
+  
+  <!-- Thighs & Glutes under peak contraction (Green Glow) -->
+  <line x1="285" y1="205" x2="390" y2="185" stroke="#22c55e" stroke-width="16" stroke-linecap="round" filter="url(#glowGlute)"/>
+  
+  <!-- Pelvis & Glute Activation Marker -->
+  <circle cx="285" cy="205" r="13" fill="#22c55e" stroke="#16a34a" stroke-width="2.5"/>
+  <ellipse cx="280" cy="215" rx="16" ry="12" fill="#22c55e" opacity="0.6" filter="url(#glowGlute)"/>
+  <text x="240" y="165" fill="#22c55e" font-family="system-ui, sans-serif" font-size="12" font-weight="700">Піковий стиск сідниць</text>
+
+  <!-- Knees at 90° flexion: (390, 185) -->
+  <circle cx="390" cy="185" r="9" fill="#38bdf8" stroke="#0ea5e9" stroke-width="2"/>
+
+  <!-- Lower Leg vertical / shin: Knees (390, 185) to Ankles (400, 275) -->
+  <line x1="390" y1="185" x2="400" y2="275" stroke="#94a3b8" stroke-width="13" stroke-linecap="round"/>
+  <circle cx="400" cy="275" r="8" fill="#38bdf8" stroke="#0ea5e9" stroke-width="2"/>
+
+  <!-- Feet grounded firmly: (385 to 430, 285) -->
+  <path d="M 385 285 L 430 285 L 428 275 L 390 275 Z" fill="#22c55e"/>
+  <!-- Downward anchor force on heels -->
+  <path d="M 395 264 L 395 275 M 391 270 L 395 275 L 399 270" stroke="#22c55e" stroke-width="2" stroke-linecap="round"/>
+  <text x="370" y="305" fill="#22c55e" font-family="system-ui, sans-serif" font-size="10" font-weight="700">Опора в п'яти</text>
+
+  <!-- 180° Straight Line Axis from Shoulders to Knees -->
+  <line x1="180" y1="265" x2="390" y2="185" stroke="#38bdf8" stroke-width="1.5" stroke-dasharray="4,4"/>
+  <text x="190" y="220" fill="#38bdf8" font-family="system-ui, sans-serif" font-size="12" font-weight="700">180° нейтраль тазу</text>
+
+  <!-- Phase Badge -->
+  <g transform="translate(30, 30)">
+    <rect width="275" height="32" rx="8" fill="#1e293b" stroke="#22c55e" stroke-width="1.5"/>
+    <circle cx="20" cy="16" r="6" fill="#22c55e"/>
+    <text x="36" y="21" fill="#f1f5f9" font-family="system-ui, sans-serif" font-size="13" font-weight="700">ФАЗА 2: ФІКСАЦІЯ МІСТКА (180°)</text>
+  </g>
+
+  <!-- Clinical Indicator -->
+  <g transform="translate(30, 75)">
+    <text x="0" y="0" fill="#22c55e" font-family="system-ui, sans-serif" font-size="12" font-weight="600">
+      • Підйом таза до прямої лінії «коліна-таз-плечі» без прогину в попереку
+    </text>
+    <text x="0" y="20" fill="#e2e8f0" font-family="system-ui, sans-serif" font-size="12" font-weight="500">
+      • Максимальне стискання сідниць у верхній точці, утримання 2-3 секунди
+    </text>
+  </g>
+
+  <!-- Focus Tag -->
+  <rect x="420" y="30" width="150" height="28" rx="6" fill="rgba(34,197,94,0.15)" stroke="#22c55e" stroke-width="1"/>
+  <text x="495" y="49" fill="#22c55e" font-family="system-ui, sans-serif" font-size="11" font-weight="700" text-anchor="middle">Сідничний місток</text>
+</svg>

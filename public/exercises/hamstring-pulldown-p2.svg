@@ -1,0 +1,65 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 360" width="100%" height="100%">
+  <defs>
+    <linearGradient id="bgPd2" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#0b1728"/>
+      <stop offset="100%" stop-color="#050b14"/>
+    </linearGradient>
+    <filter id="glowGreen" x="-20%" y="-20%" width="140%" height="140%">
+      <feGaussianBlur stdDeviation="4" result="blur" />
+      <feComposite in="SourceGraphic" in2="blur" operator="over" />
+    </filter>
+  </defs>
+
+  <rect width="600" height="360" fill="url(#bgPd2)"/>
+  
+  <!-- Floor line & Mat -->
+  <line x1="40" y1="285" x2="560" y2="285" stroke="#1e293b" stroke-width="3" stroke-linecap="round"/>
+  <rect x="70" y="280" width="460" height="8" rx="4" fill="#334155"/>
+
+  <!-- Supine Straight Leg Pull Down (Phase 2: Pulled to floor) -->
+  <circle cx="110" cy="265" r="18" fill="#475569"/>
+  <line x1="130" y1="274" x2="270" y2="274" stroke="#64748b" stroke-width="16" stroke-linecap="round"/>
+
+  <!-- Pelvis on mat -->
+  <circle cx="270" cy="274" r="13" fill="#22c55e" stroke="#16a34a" stroke-width="2.5"/>
+
+  <!-- Leg pulled down flat: Pelvis (270, 274) to Heel (410, 274) -->
+  <line x1="270" y1="274" x2="410" y2="274" stroke="#38bdf8" stroke-width="15" stroke-linecap="round"/>
+  <circle cx="340" cy="274" r="9" fill="#0ea5e9"/>
+  <!-- Foot touching floor -->
+  <path d="M 405 274 L 405 255 L 420 274 Z" fill="#38bdf8"/>
+
+  <!-- High tension band line stretched from anchor (480, 140) to foot (415, 265) -->
+  <line x1="415" y1="265" x2="480" y2="140" stroke="#f59e0b" stroke-width="3.5"/>
+
+  <!-- Muscle activation glow: Hamstring pull -->
+  <line x1="280" y1="285" x2="390" y2="285" stroke="#22c55e" stroke-width="6" stroke-linecap="round" filter="url(#glowGreen)"/>
+  <text x="340" y="315" fill="#4ade80" font-family="system-ui, sans-serif" font-size="11" font-weight="700" text-anchor="middle">Активна тяга біцепса стегна</text>
+
+  <!-- Downward pull arrow indicator -->
+  <path d="M 330 200 L 330 245 M 325 238 L 330 245 L 335 238" stroke="#22c55e" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <!-- Target Alignment Badge -->
+  <rect x="420" y="30" width="150" height="30" rx="8" fill="rgba(34,197,94,0.15)" stroke="#22c55e" stroke-width="1.5"/>
+  <text x="495" y="50" fill="#4ade80" font-family="system-ui, sans-serif" font-size="12" font-weight="700" text-anchor="middle">Кут 0° (дотик)</text>
+
+  <!-- Phase Badge -->
+  <g transform="translate(30, 30)">
+    <rect width="210" height="32" rx="8" fill="#1e293b" stroke="#22c55e" stroke-width="1.5"/>
+    <circle cx="20" cy="16" r="6" fill="#22c55e"/>
+    <text x="36" y="21" fill="#4ade80" font-family="system-ui, sans-serif" font-size="13" font-weight="700">ФАЗА 2: ТЯГА ДО ПІДЛОГИ</text>
+  </g>
+
+  <!-- Clinical Indicator -->
+  <g transform="translate(30, 75)">
+    <text x="0" y="0" fill="#94a3b8" font-family="system-ui, sans-serif" font-size="12" font-weight="500">
+      • Потужне опускання прямої ноги за рахунок зусилля задньої поверхні
+    </text>
+    <text x="0" y="20" fill="#94a3b8" font-family="system-ui, sans-serif" font-size="12" font-weight="500">
+      • Поперек зафіксований, уникати компенсаторного прогинання
+    </text>
+    <text x="0" y="40" fill="#4ade80" font-family="system-ui, sans-serif" font-size="11.5" font-weight="600">
+      • Повільне повернення у вихідне положення (ексцентрика 3 сек)
+    </text>
+  </g>
+</svg>

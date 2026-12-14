@@ -1,0 +1,70 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 360" width="100%" height="100%">
+  <defs>
+    <linearGradient id="bgPfs2" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#0b1728"/>
+      <stop offset="100%" stop-color="#050b14"/>
+    </linearGradient>
+    <filter id="glowFascia" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur stdDeviation="6" result="blur"/>
+      <feComposite in="SourceGraphic" in2="blur" operator="over"/>
+    </filter>
+  </defs>
+
+  <rect width="600" height="360" fill="url(#bgPfs2)"/>
+  
+  <!-- Chair / Knee Support Line -->
+  <line x1="80" y1="285" x2="520" y2="285" stroke="#1e293b" stroke-width="3" stroke-linecap="round"/>
+
+  <!-- Plantar Fascia Stretch Phase 2: Active Windlass Stretch -->
+  <!-- Thigh / Knee rest: (180, 240) -->
+  <circle cx="180" cy="240" r="16" fill="#334155"/>
+
+  <!-- Lower Leg resting across: Knee (180, 240) to Ankle (320, 210) -->
+  <line x1="180" y1="240" x2="320" y2="210" stroke="#64748b" stroke-width="18" stroke-linecap="round"/>
+  <circle cx="320" cy="210" r="10" fill="#38bdf8" stroke="#0ea5e9" stroke-width="2"/>
+
+  <!-- Heel: (300, 240) -->
+  <circle cx="300" cy="240" r="7" fill="#64748b"/>
+  
+  <!-- Foot Body with hyperextended toes -->
+  <path d="M 320 210 L 295 235 Q 290 250 305 250 L 385 218 L 415 165 L 400 155 L 345 185 Z" fill="#1e293b" stroke="#334155" stroke-width="2"/>
+  
+  <!-- Tightly stretched Plantar Fascia under Windlass effect (Green Glow) -->
+  <path d="M 305 248 L 390 215 L 410 170" stroke="#22c55e" stroke-width="6" fill="none" stroke-linecap="round" filter="url(#glowFascia)"/>
+  
+  <!-- Tension markers / arrows along the aponeurosis -->
+  <g stroke="#22c55e" stroke-width="2" stroke-linecap="round">
+    <path d="M 340 238 L 355 230 M 350 228 L 355 230 L 351 234"/>
+    <path d="M 365 224 L 380 216 M 375 214 L 380 216 L 376 220"/>
+  </g>
+  <text x="270" y="275" fill="#22c55e" font-family="system-ui, sans-serif" font-size="12" font-weight="700">Натяг апоневрозу (Windlass)</text>
+
+  <!-- Hand firmly pulling toes back towards tibia -->
+  <circle cx="420" cy="160" r="9" fill="#38bdf8"/>
+  <line x1="420" y1="160" x2="475" y2="205" stroke="#38bdf8" stroke-width="10" stroke-linecap="round"/>
+  
+  <!-- Dorsiflexion Arc at MTP joint: 60° hyperextension -->
+  <path d="M 390 215 L 430 200 A 40 40 0 0 0 410 165 Z" fill="rgba(56, 189, 248, 0.15)" stroke="#38bdf8" stroke-width="1.5"/>
+  <text x="435" y="180" fill="#38bdf8" font-family="system-ui, sans-serif" font-size="11" font-weight="700">60° дорсифлексія</text>
+
+  <!-- Phase Badge -->
+  <g transform="translate(30, 30)">
+    <rect width="270" height="32" rx="8" fill="#1e293b" stroke="#22c55e" stroke-width="1.5"/>
+    <circle cx="20" cy="16" r="6" fill="#22c55e"/>
+    <text x="36" y="21" fill="#f1f5f9" font-family="system-ui, sans-serif" font-size="13" font-weight="700">ФАЗА 2: РОЗТЯГНЕННЯ ФАСЦІЇ</text>
+  </g>
+
+  <!-- Clinical Indicator -->
+  <g transform="translate(30, 75)">
+    <text x="0" y="0" fill="#22c55e" font-family="system-ui, sans-serif" font-size="12" font-weight="600">
+      • Плавно потягніть усі пальці ноги на себе у напрямку гомілки
+    </text>
+    <text x="0" y="20" fill="#e2e8f0" font-family="system-ui, sans-serif" font-size="12" font-weight="500">
+      • Відчуйте виражений натяг підошовної дуги, утримуйте 30 сек без болю
+    </text>
+  </g>
+
+  <!-- Focus Tag -->
+  <rect x="420" y="30" width="150" height="28" rx="6" fill="rgba(34,197,94,0.15)" stroke="#22c55e" stroke-width="1"/>
+  <text x="495" y="49" fill="#22c55e" font-family="system-ui, sans-serif" font-size="11" font-weight="700" text-anchor="middle">Стретч фасції</text>
+</svg>

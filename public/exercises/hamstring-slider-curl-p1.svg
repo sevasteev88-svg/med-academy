@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 360" width="100%" height="100%">
+  <defs>
+    <linearGradient id="bgSld1" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#0b1728"/>
+      <stop offset="100%" stop-color="#050b14"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="600" height="360" fill="url(#bgSld1)"/>
+  
+  <!-- Floor line -->
+  <line x1="40" y1="285" x2="560" y2="285" stroke="#1e293b" stroke-width="3" stroke-linecap="round"/>
+  <!-- Mat under shoulders -->
+  <rect x="70" y="280" width="180" height="8" rx="4" fill="#334155"/>
+
+  <!-- Slider discs / Fitball under heels -->
+  <ellipse cx="480" cy="285" rx="25" ry="6" fill="#0284c7" stroke="#38bdf8" stroke-width="2"/>
+  <text x="480" y="308" fill="#38bdf8" font-family="system-ui, sans-serif" font-size="10" font-weight="700" text-anchor="middle">Слайдер / Фітбол</text>
+
+  <!-- Supine Bridge Position (Head on left, feet on right) -->
+  <!-- Head & Upper Back on mat -->
+  <circle cx="100" cy="265" r="18" fill="#475569"/>
+  <!-- Arms on floor for balance -->
+  <line x1="120" y1="280" x2="190" y2="280" stroke="#475569" stroke-width="8" stroke-linecap="round"/>
+
+  <!-- Torso & Pelvis Elevated Bridge: Shoulders (120, 275) to Pelvis (240, 235) -->
+  <line x1="120" y1="275" x2="240" y2="235" stroke="#64748b" stroke-width="16" stroke-linecap="round"/>
+  <circle cx="240" cy="235" r="14" fill="#334155"/>
+  <text x="240" y="215" fill="#38bdf8" font-family="system-ui, sans-serif" font-size="10" font-weight="700" text-anchor="middle">Таз піднятий</text>
+
+  <!-- Straight Leg: Hip (240, 235) to Knee (360, 255) to Heel (480, 278) -->
+  <line x1="240" y1="235" x2="480" y2="278" stroke="#94a3b8" stroke-width="14" stroke-linecap="round"/>
+  <!-- Knee Joint (Straight 0° flexion) -->
+  <circle cx="360" cy="255" r="10" fill="#38bdf8" stroke="#0ea5e9" stroke-width="2.5"/>
+
+  <!-- Heels firmly on slider -->
+  <circle cx="480" cy="278" r="9" fill="#0284c7"/>
+  <path d="M 480 278 L 475 255 L 488 258 L 486 282 Z" fill="#64748b"/>
+
+  <!-- Phase Badge -->
+  <g transform="translate(30, 30)">
+    <rect width="180" height="32" rx="8" fill="#1e293b" stroke="#334155" stroke-width="1"/>
+    <circle cx="20" cy="16" r="6" fill="#94a3b8"/>
+    <text x="36" y="21" fill="#f1f5f9" font-family="system-ui, sans-serif" font-size="13" font-weight="700">ФАЗА 1: СТАРТ (0°)</text>
+  </g>
+
+  <!-- Clinical Indicator -->
+  <g transform="translate(30, 75)">
+    <text x="0" y="0" fill="#94a3b8" font-family="system-ui, sans-serif" font-size="12" font-weight="500">
+      • Лежачи на спині, п'яти на слайдерах/м'ячі
+    </text>
+    <text x="0" y="20" fill="#94a3b8" font-family="system-ui, sans-serif" font-size="12" font-weight="500">
+      • Таз відірваний від підлоги, ноги повністю випрямлені
+    </text>
+  </g>
+
+  <!-- Status tag -->
+  <rect x="420" y="30" width="150" height="28" rx="6" fill="rgba(100,116,139,0.2)" stroke="#475569" stroke-width="1"/>
+  <text x="495" y="49" fill="#94a3b8" font-family="system-ui, sans-serif" font-size="11" font-weight="700" text-anchor="middle">Прямі ноги в містку</text>
+</svg>

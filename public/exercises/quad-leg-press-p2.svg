@@ -1,0 +1,71 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 360" width="100%" height="100%">
+  <defs>
+    <linearGradient id="bgLp2" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#0b1728"/>
+      <stop offset="100%" stop-color="#050b14"/>
+    </linearGradient>
+    <filter id="glowGreen" x="-20%" y="-20%" width="140%" height="140%">
+      <feGaussianBlur stdDeviation="4" result="blur" />
+      <feComposite in="SourceGraphic" in2="blur" operator="over" />
+    </filter>
+  </defs>
+
+  <rect width="600" height="360" fill="url(#bgLp2)"/>
+  
+  <!-- Floor line -->
+  <line x1="40" y1="285" x2="560" y2="285" stroke="#1e293b" stroke-width="3" stroke-linecap="round"/>
+
+  <!-- 45° Inclined Leg Press Machine Frame & Rails -->
+  <line x1="220" y1="260" x2="440" y2="120" stroke="#334155" stroke-width="8"/>
+  <line x1="140" y1="210" x2="210" y2="260" stroke="#475569" stroke-width="14" stroke-linecap="round"/>
+
+  <!-- Leg Press Sled Pushed Up along 45° Rails -->
+  <rect x="390" y="125" width="40" height="80" rx="4" fill="#1e293b" stroke="#38bdf8" stroke-width="2.5" transform="rotate(-30 410 165)"/>
+  <rect x="405" y="115" width="12" height="100" rx="3" fill="#64748b" transform="rotate(-30 410 165)"/>
+
+  <!-- Reclined Patient Body (Phase 2: Sled Pushed Up) -->
+  <circle cx="130" cy="195" r="18" fill="#475569"/>
+  <line x1="150" y1="215" x2="210" y2="255" stroke="#64748b" stroke-width="16" stroke-linecap="round"/>
+  <circle cx="210" cy="255" r="12" fill="#22c55e" stroke="#16a34a" stroke-width="2"/>
+
+  <!-- Thigh extended up 45°: Pelvis (210, 255) to Knee (310, 195) -->
+  <line x1="210" y1="255" x2="310" y2="195" stroke="#94a3b8" stroke-width="15" stroke-linecap="round"/>
+
+  <!-- Quadriceps Activation Glow along thigh -->
+  <line x1="225" y1="240" x2="300" y2="190" stroke="#22c55e" stroke-width="6" stroke-linecap="round" filter="url(#glowGreen)"/>
+  <text x="250" y="205" fill="#4ade80" font-family="system-ui, sans-serif" font-size="10.5" font-weight="700">Напруга квадрицепсів</text>
+
+  <!-- Knee Joint (Soft Lockout ~15° bend, never 0° or hyperextension!) -->
+  <circle cx="310" cy="195" r="10" fill="#22c55e" stroke="#16a34a" stroke-width="2.5"/>
+
+  <!-- Shin continuing to platform: Knee (310, 195) to Feet (400, 155) -->
+  <line x1="310" y1="195" x2="400" y2="155" stroke="#94a3b8" stroke-width="13" stroke-linecap="round"/>
+  <circle cx="400" cy="155" r="8" fill="#38bdf8"/>
+
+  <!-- Soft knee indicator warning -->
+  <text x="315" y="225" fill="#fbbf24" font-family="system-ui, sans-serif" font-size="10" font-weight="700">«М'які коліна» (~15° згин)</text>
+
+  <!-- Target Alignment Badge -->
+  <rect x="420" y="30" width="150" height="30" rx="8" fill="rgba(34,197,94,0.15)" stroke="#22c55e" stroke-width="1.5"/>
+  <text x="495" y="50" fill="#4ade80" font-family="system-ui, sans-serif" font-size="12" font-weight="700" text-anchor="middle">Кут 15° (М'який блок)</text>
+
+  <!-- Phase Badge -->
+  <g transform="translate(30, 30)">
+    <rect width="210" height="32" rx="8" fill="#1e293b" stroke="#22c55e" stroke-width="1.5"/>
+    <circle cx="20" cy="16" r="6" fill="#22c55e"/>
+    <text x="36" y="21" fill="#4ade80" font-family="system-ui, sans-serif" font-size="13" font-weight="700">ФАЗА 2: ВЕРХНІЙ ЖИМ</text>
+  </g>
+
+  <!-- Clinical Indicator -->
+  <g transform="translate(30, 75)">
+    <text x="0" y="0" fill="#94a3b8" font-family="system-ui, sans-serif" font-size="12" font-weight="500">
+      • Потужний жим платформи без блокування колін «у замок»
+    </text>
+    <text x="0" y="20" fill="#94a3b8" font-family="system-ui, sans-serif" font-size="12" font-weight="500">
+      • Збереження легкого кута 10–15° для захисту менісків та зв'язок
+    </text>
+    <text x="0" y="40" fill="#4ade80" font-family="system-ui, sans-serif" font-size="11.5" font-weight="600">
+      • Зусилля передається всією стопою (з акцентом на п'яти)
+    </text>
+  </g>
+</svg>

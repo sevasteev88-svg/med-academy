@@ -3,14 +3,16 @@
 import { useState, useTransition, useMemo } from "react";
 import type {
   ExerciseLibraryItem,
+  ExerciseType,
   MuscleGroup,
   CustomRehabPlanItem,
   PlayerCustomRehabPlan,
   ExerciseLoadType,
   RehabPlanStatus,
 } from "@/types/exercise-library";
-import { MUSCLE_GROUP_LABELS } from "@/types/exercise-library";
-import { EXERCISE_DATABASE, filterExerciseDatabase } from "@/lib/exercise-database";
+import { EXERCISE_TYPE_LABELS, MUSCLE_GROUP_LABELS } from "@/types/exercise-library";
+import { EXERCISE_DATABASE, filterExerciseDatabase, getExerciseById } from "@/lib/exercise-database";
+import BiomechanicsPlayer from "@/components/rehab/BiomechanicsPlayer";
 import { savePlayerRehabPlanAction } from "@/actions/rehab-plan-actions";
 import { RTP_PHASES, type RtpPhaseNumber } from "@/types/rtp";
 import { LOCATION_UA, INJURY_TYPE_UA } from "@/lib/constants";
@@ -106,7 +108,9 @@ export default function RehabExercisePlanBuilder({
   const [selectedJoint, setSelectedJoint] = useState<string>("all");
   const [selectedInjuryTag, setSelectedInjuryTag] = useState<string>("all");
   const [selectedPhase, setSelectedPhase] = useState<string>("all");
+  const [selectedExerciseType, setSelectedExerciseType] = useState<ExerciseType | "all">("all");
   const [searchQuery, setSearchQuery] = useState("");
+  const [previewExercise, setPreviewExercise] = useState<ExerciseLibraryItem | null>(null);
 
   // Builder Plan State
   const [planTitle, setPlanTitle] = useState(
@@ -127,9 +131,10 @@ export default function RehabExercisePlanBuilder({
       joint: selectedJoint !== "all" ? selectedJoint : undefined,
       injuryTag: selectedInjuryTag !== "all" ? selectedInjuryTag : undefined,
       phase: selectedPhase !== "all" ? selectedPhase : undefined,
+      exerciseType: selectedExerciseType !== "all" ? selectedExerciseType : undefined,
       searchQuery: searchQuery.trim() || undefined,
     });
-  }, [selectedMuscle, selectedJoint, selectedInjuryTag, selectedPhase, searchQuery]);
+  }, [selectedMuscle, selectedJoint, selectedInjuryTag, selectedPhase, selectedExerciseType, searchQuery]);
 
   // Selected injury title for metadata
   const selectedInjuryObj = useMemo(() => {
@@ -165,6 +170,8 @@ export default function RehabExercisePlanBuilder({
       reps: defaultReps,
       loadType: defaultLoadType,
       loadValue: defaultLoadVal,
+      targetAngle: ex.targetAngle,
+      keyframes: ex.keyframes,
     };
 
     setStagedExercises((prev) => [...prev, newItem]);
@@ -356,30 +363,64 @@ export default function RehabExercisePlanBuilder({
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-1">
-            {activePlan.exercises.map((ex, idx) => (
-              <div
-                key={idx}
-                className="p-3.5 rounded-xl bg-slate-900/80 border border-slate-800 text-xs space-y-2"
-              >
-                <div className="flex items-start justify-between gap-2">
-                  <span className="font-bold text-white leading-tight">{ex.name}</span>
-                  <span className="font-mono text-sky-400 font-semibold px-2 py-0.5 rounded bg-sky-500/10 shrink-0 text-[11px]">
-                    {ex.setsReps}
-                  </span>
+            {activePlan.exercises.map((ex, idx) => {
+              const catalogEx = getExerciseById(ex.exerciseId);
+              const kf = ex.keyframes || catalogEx?.keyframes;
+              const angle = ex.targetAngle || catalogEx?.targetAngle;
+
+              return (
+                <div
+                  key={idx}
+                  className="p-3.5 rounded-xl bg-slate-900/80 border border-slate-800 text-xs space-y-2"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <span className="font-bold text-white leading-tight">{ex.name}</span>
+                    <span className="font-mono text-sky-400 font-semibold px-2 py-0.5 rounded bg-sky-500/10 shrink-0 text-[11px]">
+                      {ex.setsReps}
+                    </span>
+                  </div>
+                  <div className="text-[11px] text-slate-400 leading-snug">{ex.technique}</div>
+                  {kf && kf.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setPreviewExercise(
+                          catalogEx || {
+                            id: ex.exerciseId,
+                            name: ex.name,
+                            muscleGroups: [],
+                            joints: [],
+                            injuryTags: [],
+                            phase: ex.phase || "all",
+                            defaultSetsReps: ex.setsReps,
+                            targetArea: ex.targetArea,
+                            targetAngle: angle,
+                            technique: ex.technique,
+                            keyframes: kf,
+                            precautions: ex.notes,
+                            source: ex.source,
+                          }
+                        )
+                      }
+                      className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-sky-500/10 hover:bg-sky-500/20 text-sky-300 border border-sky-500/30 text-[10px] font-bold transition-all"
+                    >
+                      <span>📐</span>
+                      <span>Анімація ({kf.length} фази)</span>
+                    </button>
+                  )}
+                  {ex.source && (
+                    <div className="text-[10px] text-slate-500 font-medium">
+                      📖 Джерело: {ex.source}
+                    </div>
+                  )}
+                  {ex.notes && (
+                    <div className="text-[10px] text-amber-300/90 italic pt-1 border-t border-slate-800/50">
+                      ⚠️ {ex.notes}
+                    </div>
+                  )}
                 </div>
-                <div className="text-[11px] text-slate-400 leading-snug">{ex.technique}</div>
-                {ex.source && (
-                  <div className="text-[10px] text-slate-500 font-medium">
-                    📖 Джерело: {ex.source}
-                  </div>
-                )}
-                {ex.notes && (
-                  <div className="text-[10px] text-amber-300/90 italic pt-1 border-t border-slate-800/50">
-                    ⚠️ {ex.notes}
-                  </div>
-                )}
-              </div>
-            ))}
+              );
+            })}
           </div>
         </div>
       )}
@@ -526,6 +567,9 @@ export default function RehabExercisePlanBuilder({
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
                   {stagedExercises.map((item) => {
                     const mismatch = checkPhaseMismatch(item.phase || "early", selectedRtpPhase);
+                    const catalogEx = getExerciseById(item.exerciseId);
+                    const kf = item.keyframes || catalogEx?.keyframes;
+                    const angle = item.targetAngle || catalogEx?.targetAngle;
 
                     return (
                       <div
@@ -539,11 +583,41 @@ export default function RehabExercisePlanBuilder({
                         <div className="flex items-start justify-between gap-2">
                           <div>
                             <div className="font-bold text-white text-xs leading-tight pr-6">{item.name}</div>
-                            {item.source && (
-                              <span className="text-[10px] text-slate-500 block mt-0.5">
-                                📖 {item.source}
-                              </span>
-                            )}
+                            <div className="flex flex-wrap items-center gap-2 mt-1">
+                              {item.source && (
+                                <span className="text-[10px] text-slate-500">
+                                  📖 {item.source}
+                                </span>
+                              )}
+                              {kf && kf.length > 0 && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setPreviewExercise(
+                                      catalogEx || {
+                                        id: item.exerciseId,
+                                        name: item.name,
+                                        muscleGroups: [],
+                                        joints: [],
+                                        injuryTags: [],
+                                        phase: item.phase || "all",
+                                        defaultSetsReps: item.setsReps,
+                                        targetArea: item.targetArea,
+                                        targetAngle: angle,
+                                        technique: item.technique,
+                                        keyframes: kf,
+                                        precautions: item.notes,
+                                        source: item.source,
+                                      }
+                                    )
+                                  }
+                                  className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-sky-500/10 hover:bg-sky-500/20 text-sky-300 border border-sky-500/30 text-[10px] font-bold transition-all"
+                                >
+                                  <span>📐</span>
+                                  <span>Анімація</span>
+                                </button>
+                              )}
+                            </div>
                           </div>
                           <button
                             type="button"
@@ -721,7 +795,49 @@ export default function RehabExercisePlanBuilder({
                   <option value="intermediate">Фаза 3: Сила та контроль</option>
                   <option value="late_dynamic">Фаза 4-5: Динаміка та стрибки</option>
                 </select>
+
+                <select
+                  value={selectedExerciseType}
+                  onChange={(e) => setSelectedExerciseType(e.target.value as ExerciseType | "all")}
+                  aria-label="Тип навантаження"
+                  className="bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs font-semibold text-slate-200 focus:border-sky-500"
+                >
+                  <option value="all">Усі типи навантаження</option>
+                  {Object.entries(EXERCISE_TYPE_LABELS).map(([tKey, meta]) => (
+                    <option key={tKey} value={tKey}>
+                      {meta.icon} {meta.label}
+                    </option>
+                  ))}
+                </select>
               </div>
+            </div>
+
+            <div className="flex items-center justify-between text-xs text-slate-400 px-1">
+              <span>
+                Знайдено: <strong className="text-white font-mono">{availableExercises.length}</strong> з{" "}
+                <span className="font-mono">{EXERCISE_DATABASE.length}</span> вправ
+              </span>
+              {selectedExerciseType !== "all" ||
+              selectedMuscle !== "all" ||
+              selectedJoint !== "all" ||
+              selectedInjuryTag !== "all" ||
+              selectedPhase !== "all" ||
+              searchQuery ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedMuscle("all");
+                    setSelectedJoint("all");
+                    setSelectedInjuryTag("all");
+                    setSelectedPhase("all");
+                    setSelectedExerciseType("all");
+                    setSearchQuery("");
+                  }}
+                  className="text-sky-400 hover:text-sky-300 font-semibold"
+                >
+                  Скинути фільтри
+                </button>
+              ) : null}
             </div>
 
             {/* Exercise Database Cards */}
@@ -729,6 +845,7 @@ export default function RehabExercisePlanBuilder({
               {availableExercises.map((ex) => {
                 const isStaged = stagedExercises.some((item) => item.exerciseId === ex.id);
                 const phaseWarning = checkPhaseMismatch(ex.phase, selectedRtpPhase);
+                const typeMeta = ex.exerciseType ? EXERCISE_TYPE_LABELS[ex.exerciseType] : null;
 
                 return (
                   <div
@@ -742,6 +859,31 @@ export default function RehabExercisePlanBuilder({
                     }`}
                   >
                     <div>
+                      {/* Compact Visual Preview Strip */}
+                      {ex.keyframes && ex.keyframes.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => setPreviewExercise(ex)}
+                          className="relative w-full aspect-[16/9] max-h-36 mb-3 rounded-xl overflow-hidden bg-[#070f1a] border border-sky-400/20 hover:border-sky-400/50 transition-all group/preview block"
+                          title="Відкрити 2-фазну біомеханічну анімацію"
+                        >
+                          <img
+                            src={ex.keyframes[0].img}
+                            alt={ex.name}
+                            loading="lazy"
+                            className="w-full h-full object-contain group-hover/preview:scale-[1.03] transition-transform"
+                          />
+                          <span className="absolute bottom-1.5 left-1.5 px-2 py-0.5 rounded-md bg-slate-900/85 border border-sky-400/30 text-sky-300 text-[10px] font-bold backdrop-blur-sm">
+                            📐 Анімація ({ex.keyframes.length} фази)
+                          </span>
+                          {ex.targetAngle && (
+                            <span className="absolute top-1.5 right-1.5 px-2 py-0.5 rounded-md bg-slate-900/85 border border-emerald-500/50 text-emerald-300 text-[10px] font-bold backdrop-blur-sm">
+                              🎯 {ex.targetAngle}
+                            </span>
+                          )}
+                        </button>
+                      )}
+
                       {/* Tags Bar */}
                       <div className="flex flex-wrap items-center gap-1.5 mb-2.5">
                         {ex.muscleGroups.map((mg) => (
@@ -752,6 +894,11 @@ export default function RehabExercisePlanBuilder({
                             {MUSCLE_GROUP_LABELS[mg]?.label.split(" ")[0]}
                           </span>
                         ))}
+                        {typeMeta && (
+                          <span className="px-2 py-0.5 rounded-md text-[10px] font-semibold bg-indigo-950/60 text-indigo-300 border border-indigo-500/30">
+                            {typeMeta.icon} {typeMeta.label}
+                          </span>
+                        )}
                         {ex.equipment && (
                           <span className="px-2 py-0.5 rounded-md text-[10px] font-semibold bg-slate-950 text-slate-400 border border-slate-800">
                             ⚙️ {ex.equipment}
@@ -762,6 +909,8 @@ export default function RehabExercisePlanBuilder({
                             ? "Фаза 1-2"
                             : ex.phase === "intermediate"
                             ? "Фаза 2-3"
+                            : ex.phase === "all"
+                            ? "Усі фази"
                             : "Фаза 3-5"}
                         </span>
                       </div>
@@ -794,44 +943,167 @@ export default function RehabExercisePlanBuilder({
                       )}
 
                       {ex.precautions && (
-                        <p className="text-[10px] text-amber-300/80 italic mt-1.5">
+                        <p className="text-[10px] text-amber-300/80 italic mt-1.5 line-clamp-2">
                           ⚠️ {ex.precautions}
                         </p>
                       )}
                     </div>
 
                     {/* Bottom Action Button */}
-                    <div className="mt-4 pt-3 border-t border-slate-800 flex items-center justify-between">
-                      <span className="text-xs font-mono text-slate-400 font-semibold">
+                    <div className="mt-4 pt-3 border-t border-slate-800 flex items-center justify-between gap-2">
+                      <span className="text-xs font-mono text-slate-400 font-semibold truncate">
                         {ex.defaultSetsReps}
                       </span>
 
-                      {isStaged ? (
+                      <div className="flex items-center gap-1.5 shrink-0">
                         <button
                           type="button"
-                          onClick={() => handleRemoveExercise(ex.id)}
-                          className="px-3 py-1.5 rounded-xl bg-rose-500/20 text-rose-300 border border-rose-500/30 text-xs font-bold hover:bg-rose-500/30 transition-all flex items-center gap-1"
+                          onClick={() => setPreviewExercise(ex)}
+                          title="Детальна техніка та анімація"
+                          className="px-2.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-bold transition-all"
                         >
-                          ✕ Прибрати
+                          ▶ Техніка
                         </button>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => handleAddExerciseToPlan(ex)}
-                          className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center gap-1 ${
-                            phaseWarning.isLater
-                              ? "bg-amber-500/20 text-amber-300 border border-amber-500/40 hover:bg-amber-500 hover:text-black"
-                              : "bg-sky-500/20 text-sky-300 border border-sky-500/30 hover:bg-sky-500 hover:text-white"
-                          }`}
-                        >
-                          ➕ {phaseWarning.isLater ? "Додати (з ризиком)" : "Додати в план"}
-                        </button>
-                      )}
+
+                        {isStaged ? (
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveExercise(ex.id)}
+                            className="px-3 py-1.5 rounded-xl bg-rose-500/20 text-rose-300 border border-rose-500/30 text-xs font-bold hover:bg-rose-500/30 transition-all flex items-center gap-1"
+                          >
+                            ✕ Прибрати
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => handleAddExerciseToPlan(ex)}
+                            className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center gap-1 ${
+                              phaseWarning.isLater
+                                ? "bg-amber-500/20 text-amber-300 border border-amber-500/40 hover:bg-amber-500 hover:text-black"
+                                : "bg-sky-500/20 text-sky-300 border border-sky-500/30 hover:bg-sky-500 hover:text-white"
+                            }`}
+                          >
+                            ➕ {phaseWarning.isLater ? "Додати (з ризиком)" : "Додати в план"}
+                          </button>
+                        )}
+                      </div>
                     </div>
                   </div>
                 );
               })}
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* BIOMECHANICS PLAYER & TECHNIQUE PREVIEW MODAL */}
+      {previewExercise && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-sm animate-fadeIn"
+          onClick={() => setPreviewExercise(null)}
+        >
+          <div
+            className="w-full max-w-2xl max-h-[90vh] overflow-y-auto rounded-2xl bg-slate-900 border border-sky-500/30 shadow-2xl p-5 space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h4 className="text-base sm:text-lg font-black text-white leading-snug">
+                  {previewExercise.name}
+                </h4>
+                {previewExercise.nameEn && (
+                  <p className="text-xs text-slate-400 mt-0.5">{previewExercise.nameEn}</p>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={() => setPreviewExercise(null)}
+                className="w-8 h-8 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 flex items-center justify-center text-sm font-bold shrink-0"
+                aria-label="Закрити"
+              >
+                ✕
+              </button>
+            </div>
+
+            {previewExercise.keyframes && previewExercise.keyframes.length > 0 && (
+              <BiomechanicsPlayer
+                key={previewExercise.id}
+                keyframes={previewExercise.keyframes}
+                targetAngle={previewExercise.targetAngle}
+                exerciseName={previewExercise.name}
+                autoPlay
+                videoUrl={previewExercise.videoUrl}
+              />
+            )}
+
+            <div className="space-y-3 text-xs">
+              <div className="p-3 rounded-xl bg-slate-950/70 border border-slate-800 space-y-1.5">
+                <div className="text-[11px] font-bold text-sky-400 uppercase tracking-wider">
+                  🎯 Цільова зона та дозування за замовчуванням
+                </div>
+                <p className="text-slate-200">{previewExercise.targetArea}</p>
+                <div className="flex flex-wrap gap-2 pt-1">
+                  <span className="px-2 py-0.5 rounded bg-sky-500/10 text-sky-300 font-mono font-semibold">
+                    {previewExercise.defaultSetsReps}
+                  </span>
+                  {previewExercise.equipment && (
+                    <span className="px-2 py-0.5 rounded bg-slate-800 text-slate-300">
+                      ⚙️ {previewExercise.equipment}
+                    </span>
+                  )}
+                </div>
+              </div>
+
+              <div className="p-3 rounded-xl bg-slate-950/70 border border-slate-800 space-y-1">
+                <div className="text-[11px] font-bold text-slate-300 uppercase tracking-wider">
+                  📋 Техніка виконання
+                </div>
+                <p className="text-slate-300 leading-relaxed">{previewExercise.technique}</p>
+              </div>
+
+              {previewExercise.precautions && (
+                <div className="p-3 rounded-xl bg-amber-950/30 border border-amber-500/30 space-y-1">
+                  <div className="text-[11px] font-bold text-amber-300 uppercase tracking-wider">
+                    ⚠️ На що звернути увагу
+                  </div>
+                  <p className="text-amber-100/90 leading-relaxed">{previewExercise.precautions}</p>
+                </div>
+              )}
+
+              {previewExercise.source && (
+                <div className="text-[11px] text-slate-400 font-mono">
+                  📖 Джерело: {previewExercise.source}
+                </div>
+              )}
+            </div>
+
+            {isBuilderOpen && (
+              <div className="pt-2 border-t border-slate-800 flex items-center justify-end gap-2">
+                {stagedExercises.some((item) => item.exerciseId === previewExercise.id) ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      handleRemoveExercise(previewExercise.id);
+                      setPreviewExercise(null);
+                    }}
+                    className="px-4 py-2 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 text-rose-300 border border-rose-500/30 text-xs font-bold"
+                  >
+                    ✕ Прибрати з плану
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      handleAddExerciseToPlan(previewExercise);
+                      setPreviewExercise(null);
+                    }}
+                    className="px-4 py-2 rounded-xl bg-sky-500 hover:bg-sky-400 text-white text-xs font-bold shadow-lg shadow-sky-500/20"
+                  >
+                    ➕ Додати в план
+                  </button>
+                )}
+              </div>
+            )}
           </div>
         </div>
       )}

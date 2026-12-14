@@ -1,0 +1,77 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 360" width="100%" height="100%">
+  <defs>
+    <linearGradient id="bgBrd2" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#0b1728"/>
+      <stop offset="100%" stop-color="#050b14"/>
+    </linearGradient>
+    <filter id="glowGreen" x="-20%" y="-20%" width="140%" height="140%">
+      <feGaussianBlur stdDeviation="4" result="blur" />
+      <feComposite in="SourceGraphic" in2="blur" operator="over" />
+    </filter>
+  </defs>
+
+  <rect width="600" height="360" fill="url(#bgBrd2)"/>
+  
+  <!-- Floor line -->
+  <line x1="40" y1="285" x2="560" y2="285" stroke="#1e293b" stroke-width="3" stroke-linecap="round"/>
+  <!-- Mat -->
+  <rect x="70" y="280" width="460" height="8" rx="4" fill="#334155"/>
+
+  <!-- Bridge Top Position (Head left, feet right) -->
+  <!-- Head on mat -->
+  <circle cx="110" cy="265" r="18" fill="#475569"/>
+  <!-- Arms supporting on floor -->
+  <line x1="130" y1="280" x2="220" y2="280" stroke="#475569" stroke-width="8" stroke-linecap="round"/>
+
+  <!-- Plumb / alignment straight line: Shoulders (130, 260) to Knees (350, 185) -->
+  <line x1="125" y1="262" x2="355" y2="183" stroke="#22c55e" stroke-width="2" stroke-dasharray="6,4" opacity="0.6"/>
+
+  <!-- Torso & Pelvis lifted: Shoulders (130, 260) to Pelvis (245, 220) -->
+  <line x1="130" y1="260" x2="245" y2="220" stroke="#64748b" stroke-width="16" stroke-linecap="round"/>
+
+  <!-- Thigh: Pelvis (245, 220) to Knee (350, 185) -->
+  <line x1="245" y1="220" x2="350" y2="185" stroke="#94a3b8" stroke-width="15" stroke-linecap="round"/>
+
+  <!-- Muscle activation glow: Gluteus & Hamstrings -->
+  <path d="M 230 236 Q 260 216 325 198" fill="none" stroke="#22c55e" stroke-width="6" stroke-linecap="round" filter="url(#glowGreen)"/>
+  <text x="270" y="165" fill="#4ade80" font-family="system-ui, sans-serif" font-size="11" font-weight="700">Сідниці + Hamstring (активація)</text>
+
+  <!-- Pelvis Joint Marker (Elevated) -->
+  <circle cx="245" cy="220" r="12" fill="#22c55e" stroke="#16a34a" stroke-width="3"/>
+
+  <!-- Upward drive indicator arrow -->
+  <path d="M 245 255 L 245 238 M 240 243 L 245 238 L 250 243" stroke="#22c55e" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <!-- Knee Joint (Flexed ~90°) -->
+  <circle cx="350" cy="185" r="10" fill="#38bdf8" stroke="#0ea5e9" stroke-width="2.5"/>
+
+  <!-- Lower Leg (Tibia) down to floor: Knee (350, 185) to Ankle (375, 278) -->
+  <line x1="350" y1="185" x2="375" y2="278" stroke="#94a3b8" stroke-width="13" stroke-linecap="round"/>
+
+  <!-- Foot flat on floor -->
+  <path d="M 365 282 L 405 282 L 405 274 L 370 274 Z" fill="#64748b"/>
+
+  <!-- Target Alignment Badge -->
+  <rect x="420" y="30" width="150" height="30" rx="8" fill="rgba(34,197,94,0.15)" stroke="#22c55e" stroke-width="1.5"/>
+  <text x="495" y="50" fill="#4ade80" font-family="system-ui, sans-serif" font-size="12" font-weight="700" text-anchor="middle">Кут 180° (лінія)</text>
+
+  <!-- Phase Badge -->
+  <g transform="translate(30, 30)">
+    <rect width="210" height="32" rx="8" fill="#1e293b" stroke="#22c55e" stroke-width="1.5"/>
+    <circle cx="20" cy="16" r="6" fill="#22c55e"/>
+    <text x="36" y="21" fill="#4ade80" font-family="system-ui, sans-serif" font-size="13" font-weight="700">ФАЗА 2: ПІДЙОМ ТАЗА</text>
+  </g>
+
+  <!-- Clinical Indicator -->
+  <g transform="translate(30, 75)">
+    <text x="0" y="0" fill="#94a3b8" font-family="system-ui, sans-serif" font-size="12" font-weight="500">
+      • Підйом таза за рахунок стискання сідниць та п'яток
+    </text>
+    <text x="0" y="20" fill="#94a3b8" font-family="system-ui, sans-serif" font-size="12" font-weight="500">
+      • Пряма лінія: Плече — Таз — Коліно (без прогину в попереку)
+    </text>
+    <text x="0" y="40" fill="#4ade80" font-family="system-ui, sans-serif" font-size="11.5" font-weight="600">
+      • Фіксація у верхній точці: 2–3 сек (пікове скорочення)
+    </text>
+  </g>
+</svg>

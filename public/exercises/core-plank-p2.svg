@@ -1,0 +1,75 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 360" width="100%" height="100%">
+  <defs>
+    <linearGradient id="bgPlk2" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#0b1728"/>
+      <stop offset="100%" stop-color="#050b14"/>
+    </linearGradient>
+    <filter id="glowCore" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur stdDeviation="6" result="blur"/>
+      <feComposite in="SourceGraphic" in2="blur" operator="over"/>
+    </filter>
+  </defs>
+
+  <rect width="600" height="360" fill="url(#bgPlk2)"/>
+  
+  <!-- Mat / Floor line -->
+  <line x1="40" y1="285" x2="560" y2="285" stroke="#1e293b" stroke-width="3" stroke-linecap="round"/>
+
+  <!-- Forearm Plank Phase 2: Full Perfect 180° Horizontal Plank -->
+  <!-- Forearms flat on floor: Elbows at (410, 285), Hands at (460, 285) -->
+  <line x1="410" y1="285" x2="460" y2="285" stroke="#64748b" stroke-width="12" stroke-linecap="round"/>
+  <circle cx="410" cy="285" r="7" fill="#38bdf8"/>
+
+  <!-- Upper Arms vertical: Elbows (410, 285) to Shoulders (410, 215) -->
+  <line x1="410" y1="285" x2="410" y2="215" stroke="#94a3b8" stroke-width="14" stroke-linecap="round"/>
+  <circle cx="410" cy="215" r="9" fill="#38bdf8" stroke="#0ea5e9" stroke-width="2"/>
+
+  <!-- Head in neutral extension: (450, 205) -->
+  <circle cx="450" cy="205" r="16" fill="#475569"/>
+
+  <!-- Straight Horizontal Axis from Shoulders (410, 215) to Heels (150, 275):
+       Shoulders (410, 215) -> Pelvis (300, 235) -> Knees (220, 255) -> Ankles (150, 275) -->
+  
+  <!-- Torso & Core with glowing abdominal / brace activation (Green Glow) -->
+  <line x1="410" y1="215" x2="300" y2="235" stroke="#22c55e" stroke-width="18" stroke-linecap="round" filter="url(#glowCore)"/>
+  <ellipse cx="350" cy="228" rx="35" ry="10" fill="#22c55e" opacity="0.5" filter="url(#glowCore)"/>
+  <text x="320" y="210" fill="#22c55e" font-family="system-ui, sans-serif" font-size="11" font-weight="700">Брейсинг пресу &amp; сідниць</text>
+
+  <!-- Pelvis -->
+  <circle cx="300" cy="235" r="12" fill="#22c55e" stroke="#16a34a" stroke-width="2"/>
+
+  <!-- Legs: Pelvis (300, 235) to Knees (220, 255) to Ankles (150, 275) -->
+  <line x1="300" y1="235" x2="220" y2="255" stroke="#94a3b8" stroke-width="14" stroke-linecap="round"/>
+  <circle cx="220" cy="255" r="8" fill="#38bdf8" stroke="#0ea5e9" stroke-width="2"/>
+  <line x1="220" y1="255" x2="150" y2="275" stroke="#94a3b8" stroke-width="13" stroke-linecap="round"/>
+  <circle cx="150" cy="275" r="8" fill="#38bdf8" stroke="#0ea5e9" stroke-width="2"/>
+
+  <!-- Feet on tiptoes on mat: (150, 275) to (140, 285) -->
+  <path d="M 150 275 L 140 285 L 160 285 Z" fill="#22c55e"/>
+  <text x="110" y="308" fill="#22c55e" font-family="system-ui, sans-serif" font-size="10" font-weight="700">Опора на носки</text>
+
+  <!-- Straight Alignment Axis Overlay Line (180°) -->
+  <line x1="440" y1="210" x2="150" y2="275" stroke="#38bdf8" stroke-width="1.5" stroke-dasharray="4,4"/>
+  <text x="210" y="240" fill="#38bdf8" font-family="system-ui, sans-serif" font-size="12" font-weight="700">180° Пряма лінія</text>
+
+  <!-- Phase Badge -->
+  <g transform="translate(30, 30)">
+    <rect width="275" height="32" rx="8" fill="#1e293b" stroke="#22c55e" stroke-width="1.5"/>
+    <circle cx="20" cy="16" r="6" fill="#22c55e"/>
+    <text x="36" y="21" fill="#f1f5f9" font-family="system-ui, sans-serif" font-size="13" font-weight="700">ФАЗА 2: ІЗОМЕТРИЧНЕ УТРИМАННЯ</text>
+  </g>
+
+  <!-- Clinical Indicator -->
+  <g transform="translate(30, 75)">
+    <text x="0" y="0" fill="#22c55e" font-family="system-ui, sans-serif" font-size="12" font-weight="600">
+      • Єдина жорстка лінія від верхівки голови до п'ят без провисання попереку
+    </text>
+    <text x="0" y="20" fill="#e2e8f0" font-family="system-ui, sans-serif" font-size="12" font-weight="500">
+      • Напруження черевного пресу та сідниць (30-45 сек), дихання рівне
+    </text>
+  </g>
+
+  <!-- Focus Tag -->
+  <rect x="420" y="30" width="150" height="28" rx="6" fill="rgba(34,197,94,0.15)" stroke="#22c55e" stroke-width="1"/>
+  <text x="495" y="49" fill="#22c55e" font-family="system-ui, sans-serif" font-size="11" font-weight="700" text-anchor="middle">180° Нейтраль кору</text>
+</svg>

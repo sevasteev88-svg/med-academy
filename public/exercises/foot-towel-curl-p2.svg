@@ -1,0 +1,69 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 360" width="100%" height="100%">
+  <defs>
+    <linearGradient id="bgFtc2" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#0b1728"/>
+      <stop offset="100%" stop-color="#050b14"/>
+    </linearGradient>
+    <filter id="glowTowel" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur stdDeviation="6" result="blur"/>
+      <feComposite in="SourceGraphic" in2="blur" operator="over"/>
+    </filter>
+  </defs>
+
+  <rect width="600" height="360" fill="url(#bgFtc2)"/>
+  
+  <!-- Floor line -->
+  <line x1="50" y1="285" x2="550" y2="285" stroke="#1e293b" stroke-width="3" stroke-linecap="round"/>
+
+  <!-- Towel crumpled into folds beneath toes -->
+  <!-- Flattened outer towel portion -->
+  <line x1="430" y1="284" x2="520" y2="284" stroke="#0284c7" stroke-width="3" stroke-linecap="round" opacity="0.4"/>
+  <!-- Crumpled waves / folds pulled under toes -->
+  <path d="M 330 285 Q 340 270 350 285 Q 360 268 375 285 Q 388 272 400 285 Q 415 274 430 285" stroke="#38bdf8" stroke-width="4" fill="none"/>
+  <text x="440" y="305" fill="#38bdf8" font-family="system-ui, sans-serif" font-size="10" font-weight="600">Зібрані складки</text>
+
+  <!-- Leg & Foot in Phase 2: Active Towel Grip -->
+  <!-- Shin: (230, 110) to Ankle (230, 240) -->
+  <line x1="230" y1="110" x2="230" y2="240" stroke="#64748b" stroke-width="20" stroke-linecap="round"/>
+  <circle cx="230" cy="240" r="10" fill="#38bdf8" stroke="#0ea5e9" stroke-width="2"/>
+
+  <!-- Heel: (180, 285) glued to floor -->
+  <circle cx="185" cy="285" r="5" fill="#22c55e"/>
+  <text x="150" y="308" fill="#22c55e" font-family="system-ui, sans-serif" font-size="10" font-weight="700">П'ята не рухається!</text>
+
+  <!-- Foot Body with active plantar flexor contraction (Green Glow) -->
+  <path d="M 230 240 L 180 262 Q 170 275 180 285 L 340 285 Q 345 260 375 268 Q 385 285 365 285 L 320 255 L 245 240 Z" fill="#1e293b" stroke="#22c55e" stroke-width="2.5"/>
+  
+  <!-- Active plantar flexion muscle glow -->
+  <path d="M 200 280 Q 270 270 340 280" stroke="#22c55e" stroke-width="5" fill="none" filter="url(#glowTowel)"/>
+
+  <!-- Curled Gripping Toes -->
+  <!-- Arched knuckles with tips digging downward into towel -->
+  <path d="M 335 282 Q 355 258 375 275 Q 375 285 365 285" fill="#22c55e" stroke="#16a34a" stroke-width="2"/>
+  <circle cx="360" cy="265" r="5" fill="#38bdf8"/>
+  <text x="320" y="248" fill="#38bdf8" font-family="system-ui, sans-serif" font-size="11" font-weight="700">Згинання фаланг</text>
+
+  <!-- Pulling force arrow toward heel -->
+  <path d="M 430 270 L 380 270 M 390 265 L 380 270 L 390 275" stroke="#22c55e" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <!-- Phase Badge -->
+  <g transform="translate(30, 30)">
+    <rect width="265" height="32" rx="8" fill="#1e293b" stroke="#22c55e" stroke-width="1.5"/>
+    <circle cx="20" cy="16" r="6" fill="#22c55e"/>
+    <text x="36" y="21" fill="#f1f5f9" font-family="system-ui, sans-serif" font-size="13" font-weight="700">ФАЗА 2: ЗАХОПЛЕННЯ ТА ЗБІР</text>
+  </g>
+
+  <!-- Clinical Indicator -->
+  <g transform="translate(30, 75)">
+    <text x="0" y="0" fill="#22c55e" font-family="system-ui, sans-serif" font-size="12" font-weight="600">
+      • Згинайте пальці ніг, затягуючи рушник під стопу у складки
+    </text>
+    <text x="0" y="20" fill="#e2e8f0" font-family="system-ui, sans-serif" font-size="12" font-weight="500">
+      • Ізольована робота згиначів пальців без компенсації гомілкою
+    </text>
+  </g>
+
+  <!-- Focus Tag -->
+  <rect x="420" y="30" width="150" height="28" rx="6" fill="rgba(34,197,94,0.15)" stroke="#22c55e" stroke-width="1"/>
+  <text x="495" y="49" fill="#22c55e" font-family="system-ui, sans-serif" font-size="11" font-weight="700" text-anchor="middle">Згинання пальців</text>
+</svg>

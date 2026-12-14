@@ -1,0 +1,69 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 360" width="100%" height="100%">
+  <defs>
+    <linearGradient id="bgAby1" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#0b1728"/>
+      <stop offset="100%" stop-color="#050b14"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="600" height="360" fill="url(#bgAby1)"/>
+  
+  <!-- Floor line -->
+  <line x1="40" y1="285" x2="560" y2="285" stroke="#1e293b" stroke-width="3" stroke-linecap="round"/>
+
+  <!-- Single Leg Balance / Y-Balance Phase 1: Upright Single Leg Stance -->
+  <!-- Head: (300, 95) -->
+  <circle cx="300" cy="95" r="17" fill="#475569"/>
+
+  <!-- Torso: Shoulders (300, 115) to Pelvis (300, 185) -->
+  <line x1="300" y1="115" x2="300" y2="185" stroke="#64748b" stroke-width="16" stroke-linecap="round"/>
+  <circle cx="300" cy="185" r="12" fill="#334155"/>
+
+  <!-- Hands on hips: (265, 180) and (335, 180) -->
+  <line x1="300" y1="125" x2="265" y2="180" stroke="#64748b" stroke-width="8" stroke-linecap="round"/>
+  <line x1="300" y1="125" x2="335" y2="180" stroke="#64748b" stroke-width="8" stroke-linecap="round"/>
+  <circle cx="265" cy="180" r="5" fill="#38bdf8"/>
+  <circle cx="335" cy="180" r="5" fill="#38bdf8"/>
+
+  <!-- Supporting Stance Leg (Straight / Unlocked):
+       Pelvis (300, 185) to Knee (300, 235) to Ankle (300, 280) -->
+  <line x1="300" y1="185" x2="300" y2="235" stroke="#94a3b8" stroke-width="14" stroke-linecap="round"/>
+  <circle cx="300" cy="235" r="8" fill="#38bdf8" stroke="#0ea5e9" stroke-width="2"/>
+  <line x1="300" y1="235" x2="300" y2="280" stroke="#94a3b8" stroke-width="13" stroke-linecap="round"/>
+  <circle cx="300" cy="280" r="8" fill="#38bdf8" stroke="#0ea5e9" stroke-width="2"/>
+
+  <!-- Supporting Foot flat on floor: (280 to 330, 285) -->
+  <path d="M 280 285 L 330 285 L 328 278 L 285 278 Z" fill="#64748b"/>
+  <text x="270" y="308" fill="#64748b" font-family="system-ui, sans-serif" font-size="10" font-weight="600">Опорна стопа</text>
+
+  <!-- Free Non-Weightbearing Leg: Knee bent at 90° behind or beside
+       Pelvis (300, 185) to Knee (345, 225) to Foot (345, 265) -->
+  <line x1="300" y1="185" x2="345" y2="225" stroke="#475569" stroke-width="10" stroke-linecap="round"/>
+  <circle cx="345" cy="225" r="6" fill="#334155"/>
+  <line x1="345" y1="225" x2="345" y2="265" stroke="#475569" stroke-width="9" stroke-linecap="round"/>
+  <circle cx="345" cy="265" r="5" fill="#334155"/>
+
+  <!-- Equilibrium axis line -->
+  <line x1="300" y1="75" x2="300" y2="285" stroke="#38bdf8" stroke-width="1.5" stroke-dasharray="4,4" opacity="0.6"/>
+
+  <!-- Phase Badge -->
+  <g transform="translate(30, 30)">
+    <rect width="250" height="32" rx="8" fill="#1e293b" stroke="#334155" stroke-width="1"/>
+    <circle cx="20" cy="16" r="6" fill="#94a3b8"/>
+    <text x="36" y="21" fill="#f1f5f9" font-family="system-ui, sans-serif" font-size="13" font-weight="700">ФАЗА 1: СТІЙКА НА ОДНІЙ НОЗІ</text>
+  </g>
+
+  <!-- Clinical Indicator -->
+  <g transform="translate(30, 75)">
+    <text x="0" y="0" fill="#94a3b8" font-family="system-ui, sans-serif" font-size="12" font-weight="500">
+      • Стійка на одній нозі, руки на поясі для стабілізації тазу
+    </text>
+    <text x="0" y="20" fill="#94a3b8" font-family="system-ui, sans-serif" font-size="12" font-weight="500">
+      • Опорне коліно злегка розблоковане, таз горизонтальний
+    </text>
+  </g>
+
+  <!-- Status tag -->
+  <rect x="420" y="30" width="150" height="28" rx="6" fill="rgba(100,116,139,0.2)" stroke="#475569" stroke-width="1"/>
+  <text x="495" y="49" fill="#94a3b8" font-family="system-ui, sans-serif" font-size="11" font-weight="700" text-anchor="middle">Баланс (статика)</text>
+</svg>

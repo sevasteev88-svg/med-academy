@@ -1,0 +1,72 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 360" width="100%" height="100%">
+  <defs>
+    <linearGradient id="bgQstr2" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#0b1728"/>
+      <stop offset="100%" stop-color="#050b14"/>
+    </linearGradient>
+    <filter id="glowCyan" x="-20%" y="-20%" width="140%" height="140%">
+      <feGaussianBlur stdDeviation="4" result="blur" />
+      <feComposite in="SourceGraphic" in2="blur" operator="over" />
+    </filter>
+  </defs>
+
+  <rect width="600" height="360" fill="url(#bgQstr2)"/>
+  
+  <!-- Floor line & Mat -->
+  <line x1="40" y1="285" x2="560" y2="285" stroke="#1e293b" stroke-width="3" stroke-linecap="round"/>
+  <rect x="70" y="280" width="460" height="8" rx="4" fill="#334155"/>
+  <rect x="220" y="275" width="60" height="10" rx="3" fill="#0ea5e9" opacity="0.4"/>
+
+  <!-- Half-Kneeling Stretch Phase 2: Pelvic Shift Forward -->
+  <!-- Torso & Head: (280, 125) to (280, 195) -->
+  <line x1="280" y1="125" x2="280" y2="195" stroke="#64748b" stroke-width="16" stroke-linecap="round"/>
+  <circle cx="280" cy="105" r="18" fill="#475569"/>
+
+  <!-- Pelvis Pivot Point (Advanced forward to 280, 205) -->
+  <circle cx="280" cy="205" r="12" fill="#22c55e" stroke="#16a34a" stroke-width="2.5"/>
+
+  <!-- Rear Stretched Leg: Pelvis (280, 205) back to Knee (250, 280) (Diagonal extension stretch!) -->
+  <line x1="280" y1="205" x2="250" y2="280" stroke="#94a3b8" stroke-width="15" stroke-linecap="round"/>
+  <circle cx="250" cy="280" r="9" fill="#38bdf8" stroke="#0ea5e9" stroke-width="2"/>
+  <line x1="250" y1="280" x2="190" y2="280" stroke="#64748b" stroke-width="10" stroke-linecap="round"/>
+
+  <!-- Anterior Hip Flexor & Rectus Femoris Stretch Glow -->
+  <line x1="275" y1="210" x2="255" y2="270" stroke="#38bdf8" stroke-width="6" stroke-linecap="round" filter="url(#glowCyan)"/>
+  <text x="210" y="235" fill="#38bdf8" font-family="system-ui, sans-serif" font-size="10.5" font-weight="700">Розтяг клубово-поперекового</text>
+
+  <!-- Front Leg: Pelvis (280, 205) forward to Knee (375, 205) to Foot (375, 280) -->
+  <line x1="280" y1="205" x2="375" y2="205" stroke="#64748b" stroke-width="13" stroke-linecap="round"/>
+  <circle cx="375" cy="205" r="9" fill="#38bdf8"/>
+  <line x1="375" y1="205" x2="375" y2="280" stroke="#64748b" stroke-width="12" stroke-linecap="round"/>
+  <path d="M 360 285 L 400 285 L 400 278 L 365 278 Z" fill="#64748b"/>
+
+  <!-- Forward pelvis shift arrow -->
+  <path d="M 285 220 L 320 220 M 313 215 L 320 220 L 313 225" stroke="#22c55e" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <!-- Hands resting on front knee -->
+  <line x1="280" y1="135" x2="350" y2="195" stroke="#64748b" stroke-width="7" stroke-linecap="round"/>
+
+  <!-- Target Alignment Badge -->
+  <rect x="420" y="30" width="150" height="30" rx="8" fill="rgba(34,197,94,0.15)" stroke="#22c55e" stroke-width="1.5"/>
+  <text x="495" y="50" fill="#4ade80" font-family="system-ui, sans-serif" font-size="12" font-weight="700" text-anchor="middle">Стретч ТБС</text>
+
+  <!-- Phase Badge -->
+  <g transform="translate(30, 30)">
+    <rect width="210" height="32" rx="8" fill="#1e293b" stroke="#22c55e" stroke-width="1.5"/>
+    <circle cx="20" cy="16" r="6" fill="#22c55e"/>
+    <text x="36" y="21" fill="#4ade80" font-family="system-ui, sans-serif" font-size="13" font-weight="700">ФАЗА 2: ЗСУВ ТАЗА ВПЕРЕД</text>
+  </g>
+
+  <!-- Clinical Indicator -->
+  <g transform="translate(30, 75)">
+    <text x="0" y="0" fill="#94a3b8" font-family="system-ui, sans-serif" font-size="12" font-weight="500">
+      • М'який зсув таза вперед і вниз до відчуття натягу спереду тазостегнового суглоба
+    </text>
+    <text x="0" y="20" fill="#94a3b8" font-family="system-ui, sans-serif" font-size="12" font-weight="500">
+      • Стиснути сідницю задньої ноги (задній нахил таза) для посилення розтягнення
+    </text>
+    <text x="0" y="40" fill="#4ade80" font-family="system-ui, sans-serif" font-size="11.5" font-weight="600">
+      • Утримання позиції: 20–30 сек без прогину в попереку
+    </text>
+  </g>
+</svg>

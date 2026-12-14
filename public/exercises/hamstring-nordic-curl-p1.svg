@@ -1,0 +1,70 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 360" width="100%" height="100%">
+  <defs>
+    <linearGradient id="bgNord1" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#0b1728"/>
+      <stop offset="100%" stop-color="#050b14"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="600" height="360" fill="url(#bgNord1)"/>
+  
+  <!-- Floor line -->
+  <line x1="40" y1="300" x2="560" y2="300" stroke="#1e293b" stroke-width="3" stroke-linecap="round"/>
+  <!-- Knee cushion mat -->
+  <rect x="220" y="295" width="180" height="10" rx="4" fill="#334155"/>
+
+  <!-- Partner's hands / Ankle anchor bar holding feet down -->
+  <rect x="180" y="280" width="55" height="20" rx="6" fill="#1e293b" stroke="#38bdf8" stroke-width="2"/>
+  <text x="207" y="294" fill="#38bdf8" font-family="system-ui, sans-serif" font-size="9.5" font-weight="700" text-anchor="middle">ФІКСАЦІЯ</text>
+
+  <!-- Kneeling Silhouette (Upright vertical alignment) -->
+  <!-- Ankles anchored (x=210, y=295) -->
+  <circle cx="215" cy="295" r="9" fill="#475569"/>
+  <!-- Feet flat on floor behind -->
+  <line x1="175" y1="298" x2="215" y2="295" stroke="#64748b" stroke-width="10" stroke-linecap="round"/>
+
+  <!-- Lower Leg (Tibia) flat on floor: from Ankle (215, 295) to Knee (310, 295) -->
+  <line x1="215" y1="295" x2="310" y2="295" stroke="#94a3b8" stroke-width="14" stroke-linecap="round"/>
+
+  <!-- Knee Joint (Pivot point at 310, 295) -->
+  <circle cx="310" cy="295" r="11" fill="#38bdf8" stroke="#0ea5e9" stroke-width="2.5"/>
+
+  <!-- Plumb alignment line (Knee - Hip - Shoulder) -->
+  <line x1="310" y1="70" x2="310" y2="295" stroke="rgba(100,116,139,0.3)" stroke-dasharray="3 3" stroke-width="1.5"/>
+
+  <!-- Thigh (Femur) vertical: Knee (310, 295) to Hip (310, 205) -->
+  <line x1="310" y1="295" x2="310" y2="205" stroke="#94a3b8" stroke-width="15" stroke-linecap="round"/>
+
+  <!-- Pelvis (Neutral, zero hip flexion!) -->
+  <circle cx="310" cy="205" r="14" fill="#334155"/>
+
+  <!-- Torso & Spine vertical: Hip (310, 205) to Shoulders (310, 120) -->
+  <line x1="310" y1="205" x2="310" y2="120" stroke="#64748b" stroke-width="17" stroke-linecap="round"/>
+
+  <!-- Head -->
+  <circle cx="310" cy="95" r="19" fill="#475569"/>
+
+  <!-- Arms held across chest or in front ready -->
+  <path d="M 310 135 L 340 155 L 325 165" fill="none" stroke="#475569" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <!-- Phase Badge -->
+  <g transform="translate(30, 30)">
+    <rect width="180" height="32" rx="8" fill="#1e293b" stroke="#334155" stroke-width="1"/>
+    <circle cx="20" cy="16" r="6" fill="#94a3b8"/>
+    <text x="36" y="21" fill="#f1f5f9" font-family="system-ui, sans-serif" font-size="13" font-weight="700">ФАЗА 1: СТАРТ</text>
+  </g>
+
+  <!-- Clinical Indicator -->
+  <g transform="translate(30, 75)">
+    <text x="0" y="0" fill="#94a3b8" font-family="system-ui, sans-serif" font-size="12" font-weight="500">
+      • Стоячи на колінах, стопи жорстко зафіксовані
+    </text>
+    <text x="0" y="20" fill="#94a3b8" font-family="system-ui, sans-serif" font-size="12" font-weight="500">
+      • Пряма вертикальна лінія від колін до плечей
+    </text>
+  </g>
+
+  <!-- Status tag -->
+  <rect x="420" y="30" width="150" height="28" rx="6" fill="rgba(100,116,139,0.2)" stroke="#475569" stroke-width="1"/>
+  <text x="495" y="49" fill="#94a3b8" font-family="system-ui, sans-serif" font-size="11" font-weight="700" text-anchor="middle">Вертикальна вісь</text>
+</svg>

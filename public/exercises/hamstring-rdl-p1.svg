@@ -1,0 +1,64 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 360" width="100%" height="100%">
+  <defs>
+    <linearGradient id="bgRdl1" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#0b1728"/>
+      <stop offset="100%" stop-color="#050b14"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="600" height="360" fill="url(#bgRdl1)"/>
+  
+  <!-- Floor line -->
+  <line x1="40" y1="285" x2="560" y2="285" stroke="#1e293b" stroke-width="3" stroke-linecap="round"/>
+
+  <!-- Romanian Deadlift Starting Position (Standing) -->
+  <!-- Head: (300, 110) -->
+  <circle cx="300" cy="110" r="18" fill="#475569"/>
+
+  <!-- Vertical spine/torso: Shoulders (300, 130) to Pelvis (300, 195) -->
+  <line x1="300" y1="130" x2="300" y2="195" stroke="#64748b" stroke-width="16" stroke-linecap="round"/>
+
+  <!-- Pelvis marker -->
+  <circle cx="300" cy="195" r="13" fill="#334155"/>
+
+  <!-- Thighs (Soft knee ~10°): Hip (300, 195) to Knee (305, 240) -->
+  <line x1="300" y1="195" x2="305" y2="240" stroke="#94a3b8" stroke-width="15" stroke-linecap="round"/>
+
+  <!-- Knee Joint (Soft bend) -->
+  <circle cx="305" cy="240" r="9" fill="#38bdf8" stroke="#0ea5e9" stroke-width="2"/>
+
+  <!-- Shins (Vertical): Knee (305, 240) to Ankle (305, 280) -->
+  <line x1="305" y1="240" x2="305" y2="280" stroke="#94a3b8" stroke-width="13" stroke-linecap="round"/>
+
+  <!-- Feet on floor -->
+  <path d="M 290 285 L 325 285 L 325 278 L 295 278 Z" fill="#64748b"/>
+
+  <!-- Arms holding dumbbells/barbell in front: Shoulders (300, 135) down to hands (315, 205) -->
+  <line x1="300" y1="135" x2="315" y2="205" stroke="#64748b" stroke-width="8" stroke-linecap="round"/>
+  <!-- Dumbbell weight -->
+  <rect x="307" y="200" width="16" height="18" rx="3" fill="#0ea5e9"/>
+
+  <!-- Phase Badge -->
+  <g transform="translate(30, 30)">
+    <rect width="200" height="32" rx="8" fill="#1e293b" stroke="#334155" stroke-width="1"/>
+    <circle cx="20" cy="16" r="6" fill="#94a3b8"/>
+    <text x="36" y="21" fill="#f1f5f9" font-family="system-ui, sans-serif" font-size="13" font-weight="700">ФАЗА 1: СТАРТОВА СТІЙКА</text>
+  </g>
+
+  <!-- Clinical Indicator -->
+  <g transform="translate(30, 75)">
+    <text x="0" y="0" fill="#94a3b8" font-family="system-ui, sans-serif" font-size="12" font-weight="500">
+      • Стопи на ширині тазу, плечі опущені та розправлені
+    </text>
+    <text x="0" y="20" fill="#94a3b8" font-family="system-ui, sans-serif" font-size="12" font-weight="500">
+      • «М'які коліна» (згин ~10–15°), вага збалансована по середині стопи
+    </text>
+    <text x="0" y="40" fill="#94a3b8" font-family="system-ui, sans-serif" font-size="12" font-weight="500">
+      • Корсет м'язів кора активний, спина нейтральна
+    </text>
+  </g>
+
+  <!-- Status tag -->
+  <rect x="420" y="30" width="150" height="28" rx="6" fill="rgba(100,116,139,0.2)" stroke="#475569" stroke-width="1"/>
+  <text x="495" y="49" fill="#94a3b8" font-family="system-ui, sans-serif" font-size="11" font-weight="700" text-anchor="middle">Вертикальна вісь</text>
+</svg>

@@ -1,0 +1,81 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 360" width="100%" height="100%">
+  <defs>
+    <linearGradient id="bgAwl2" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#0b1728"/>
+      <stop offset="100%" stop-color="#050b14"/>
+    </linearGradient>
+    <filter id="glowMobility" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur stdDeviation="6" result="blur"/>
+      <feComposite in="SourceGraphic" in2="blur" operator="over"/>
+    </filter>
+  </defs>
+
+  <rect width="600" height="360" fill="url(#bgAwl2)"/>
+  
+  <!-- Floor line -->
+  <line x1="40" y1="285" x2="560" y2="285" stroke="#1e293b" stroke-width="3" stroke-linecap="round"/>
+
+  <!-- Wall on the right -->
+  <rect x="470" y="70" width="16" height="215" rx="3" fill="#1e293b" stroke="#334155" stroke-width="1.5"/>
+  <line x1="486" y1="90" x2="486" y2="285" stroke="#0ea5e9" stroke-width="2" stroke-dasharray="4,4" opacity="0.6"/>
+  <text x="495" y="180" fill="#64748b" font-family="system-ui, sans-serif" font-size="10" font-weight="600" transform="rotate(90,495,180)">СТІНА (дотик коліном)</text>
+
+  <!-- Weightbearing Lunge Phase 2: Maximum Closed Ankle Dorsiflexion (Knee to Wall) -->
+  <!-- Pelvis shifts forward: (315, 195) -->
+  <!-- Back leg stretched back: Knee at (230, 280), Hip at (315, 195) -->
+  <line x1="315" y1="195" x2="230" y2="280" stroke="#64748b" stroke-width="12" stroke-linecap="round"/>
+  <circle cx="230" cy="280" r="7" fill="#475569"/>
+
+  <!-- Pelvis -->
+  <circle cx="315" cy="195" r="13" fill="#334155"/>
+
+  <!-- Torso leaning forward: (315, 195) to Shoulders (355, 135) -->
+  <line x1="315" y1="195" x2="355" y2="135" stroke="#64748b" stroke-width="15" stroke-linecap="round"/>
+  <circle cx="365" cy="110" r="16" fill="#475569"/>
+
+  <!-- Front Leg with deep ankle flexion:
+       Hip (315, 195) to Knee (470, 225) [Touching the wall at x=470!]
+       Knee (470, 225) to Ankle (370, 280) [Severe acute forward tilt!] -->
+  <line x1="315" y1="195" x2="470" y2="225" stroke="#94a3b8" stroke-width="14" stroke-linecap="round"/>
+  
+  <!-- Shin bone tilting forward towards wall (Green glow mobility) -->
+  <line x1="370" y1="280" x2="470" y2="225" stroke="#22c55e" stroke-width="15" stroke-linecap="round" filter="url(#glowMobility)"/>
+
+  <!-- Knee touching wall marker -->
+  <circle cx="470" cy="225" r="9" fill="#22c55e" stroke="#16a34a" stroke-width="2.5"/>
+  <text x="405" y="210" fill="#22c55e" font-family="system-ui, sans-serif" font-size="11" font-weight="700">Дотик до стіни!</text>
+
+  <!-- Ankle joint -->
+  <circle cx="370" cy="280" r="9" fill="#38bdf8" stroke="#0ea5e9" stroke-width="2"/>
+
+  <!-- Front Foot remains 100% grounded on floor -->
+  <path d="M 350 285 L 415 285 L 412 278 L 355 278 Z" fill="#22c55e"/>
+  <!-- Downward anchor force arrows on heel -->
+  <path d="M 358 266 L 358 277 M 354 272 L 358 277 L 362 272" stroke="#22c55e" stroke-width="2.5" stroke-linecap="round"/>
+  <text x="310" y="308" fill="#22c55e" font-family="system-ui, sans-serif" font-size="11" font-weight="700">П'ята не відривається!</text>
+
+  <!-- Closed Dorsiflexion Protractor Angle: ~35°-40° -->
+  <path d="M 370 280 L 410 280 A 40 40 0 0 0 435 244 Z" fill="rgba(56, 189, 248, 0.2)" stroke="#38bdf8" stroke-width="1.5"/>
+  <text x="415" y="260" fill="#38bdf8" font-family="system-ui, sans-serif" font-size="12" font-weight="700">35° Тилкове згинання</text>
+
+  <!-- Phase Badge -->
+  <g transform="translate(30, 30)">
+    <rect width="285" height="32" rx="8" fill="#1e293b" stroke="#22c55e" stroke-width="1.5"/>
+    <circle cx="20" cy="16" r="6" fill="#22c55e"/>
+    <text x="36" y="21" fill="#f1f5f9" font-family="system-ui, sans-serif" font-size="13" font-weight="700">ФАЗА 2: ПІКОВА МОБІЛЬНІСТЬ (35°)</text>
+  </g>
+
+  <!-- Clinical Indicator -->
+  <g transform="translate(30, 75)">
+    <text x="0" y="0" fill="#22c55e" font-family="system-ui, sans-serif" font-size="12" font-weight="600">
+      • Коліно торкається стіни при абсолютно нерухомій п'яті
+    </text>
+    <text x="0" y="20" fill="#e2e8f0" font-family="system-ui, sans-serif" font-size="12" font-weight="500">
+      • Норма тесту Knee-to-Wall: відстань від великого пальця до стіни ≥ 10 см
+    </text>
+  </g>
+
+  <!-- Focus Tag -->
+  <rect x="420" y="30" width="150" height="28" rx="6" fill="rgba(34,197,94,0.15)" stroke="#22c55e" stroke-width="1"/>
+  <text x="495" y="49" fill="#22c55e" font-family="system-ui, sans-serif" font-size="11" font-weight="700" text-anchor="middle">Knee-to-Wall Test</text>
+</svg>

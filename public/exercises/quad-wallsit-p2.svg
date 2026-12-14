@@ -1,0 +1,79 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 360" width="100%" height="100%">
+  <defs>
+    <linearGradient id="bgWs2" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#0b1728"/>
+      <stop offset="100%" stop-color="#050b14"/>
+    </linearGradient>
+    <filter id="glowGreen" x="-20%" y="-20%" width="140%" height="140%">
+      <feGaussianBlur stdDeviation="4" result="blur" />
+      <feComposite in="SourceGraphic" in2="blur" operator="over" />
+    </filter>
+  </defs>
+
+  <rect width="600" height="360" fill="url(#bgWs2)"/>
+  
+  <!-- Floor line -->
+  <line x1="40" y1="285" x2="560" y2="285" stroke="#1e293b" stroke-width="3" stroke-linecap="round"/>
+
+  <!-- Vertical Wall (Left side: x=210) -->
+  <line x1="210" y1="80" x2="210" y2="285" stroke="#475569" stroke-width="6"/>
+  <line x1="195" y1="120" x2="210" y2="105" stroke="#334155" stroke-width="2"/>
+  <line x1="195" y1="160" x2="210" y2="145" stroke="#334155" stroke-width="2"/>
+  <line x1="195" y1="200" x2="210" y2="185" stroke="#334155" stroke-width="2"/>
+  <line x1="195" y1="240" x2="210" y2="225" stroke="#334155" stroke-width="2"/>
+
+  <!-- Wall Sit Phase 2 (90° Seated Isometric Hold) -->
+  <!-- Head touching wall: (225, 130) -->
+  <circle cx="225" cy="130" r="18" fill="#475569"/>
+
+  <!-- Vertical Back flat against wall: Shoulders (220, 150) to Pelvis (220, 215) -->
+  <line x1="220" y1="150" x2="220" y2="215" stroke="#64748b" stroke-width="16" stroke-linecap="round"/>
+
+  <!-- Pelvis Pivot Point (220, 215) -->
+  <circle cx="220" cy="215" r="12" fill="#22c55e" stroke="#16a34a" stroke-width="3"/>
+
+  <!-- Horizontal Thigh: Pelvis (220, 215) to Knee (315, 215) -->
+  <line x1="220" y1="215" x2="315" y2="215" stroke="#94a3b8" stroke-width="15" stroke-linecap="round"/>
+
+  <!-- Isometric Quadriceps Activation Glow -->
+  <path d="M 235 207 L 305 207" stroke="#22c55e" stroke-width="7" stroke-linecap="round" filter="url(#glowGreen)"/>
+  <text x="270" y="195" fill="#4ade80" font-family="system-ui, sans-serif" font-size="11" font-weight="700" text-anchor="middle">Ізометрична напруга квадрицепса</text>
+
+  <!-- Knee Joint (Strict 90°) -->
+  <circle cx="315" cy="215" r="10" fill="#38bdf8" stroke="#0ea5e9" stroke-width="2.5"/>
+
+  <!-- 90° Knee Angle Indicator -->
+  <path d="M 300 215 L 300 230 L 315 230" fill="none" stroke="#38bdf8" stroke-width="2"/>
+  <text x="325" y="210" fill="#38bdf8" font-family="system-ui, sans-serif" font-size="11" font-weight="700">90°</text>
+
+  <!-- Vertical Shin (Strict 90° to floor): Knee (315, 215) to Ankle (315, 280) -->
+  <line x1="315" y1="215" x2="315" y2="280" stroke="#94a3b8" stroke-width="13" stroke-linecap="round"/>
+  <path d="M 300 285 L 340 285 L 340 278 L 305 278 Z" fill="#64748b"/>
+
+  <!-- Hands resting on lap or crossed on chest -->
+  <line x1="225" y1="160" x2="270" y2="205" stroke="#64748b" stroke-width="7" stroke-linecap="round"/>
+
+  <!-- Target Alignment Badge -->
+  <rect x="420" y="30" width="150" height="30" rx="8" fill="rgba(34,197,94,0.15)" stroke="#22c55e" stroke-width="1.5"/>
+  <text x="495" y="50" fill="#4ade80" font-family="system-ui, sans-serif" font-size="12" font-weight="700" text-anchor="middle">Кут 90° (Стілець)</text>
+
+  <!-- Phase Badge -->
+  <g transform="translate(30, 30)">
+    <rect width="210" height="32" rx="8" fill="#1e293b" stroke="#22c55e" stroke-width="1.5"/>
+    <circle cx="20" cy="16" r="6" fill="#22c55e"/>
+    <text x="36" y="21" fill="#4ade80" font-family="system-ui, sans-serif" font-size="13" font-weight="700">ФАЗА 2: ІЗОМЕТРИЧНЕ УТРИМАННЯ</text>
+  </g>
+
+  <!-- Clinical Indicator -->
+  <g transform="translate(30, 75)">
+    <text x="0" y="0" fill="#94a3b8" font-family="system-ui, sans-serif" font-size="12" font-weight="500">
+      • Стегна суворо горизонтальні (90° у колінних суглобах)
+    </text>
+    <text x="0" y="20" fill="#94a3b8" font-family="system-ui, sans-serif" font-size="12" font-weight="500">
+      • Гомілки вертикальні, коліна строго над щиколотками
+    </text>
+    <text x="0" y="40" fill="#4ade80" font-family="system-ui, sans-serif" font-size="11.5" font-weight="600">
+      • Статичне утримання 30–45 сек без відриву спини від стіни
+    </text>
+  </g>
+</svg>

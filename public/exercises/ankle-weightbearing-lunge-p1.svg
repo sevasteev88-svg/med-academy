@@ -1,0 +1,75 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 360" width="100%" height="100%">
+  <defs>
+    <linearGradient id="bgAwl1" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#0b1728"/>
+      <stop offset="100%" stop-color="#050b14"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="600" height="360" fill="url(#bgAwl1)"/>
+  
+  <!-- Floor line -->
+  <line x1="40" y1="285" x2="560" y2="285" stroke="#1e293b" stroke-width="3" stroke-linecap="round"/>
+
+  <!-- Wall on the right -->
+  <rect x="470" y="70" width="16" height="215" rx="3" fill="#1e293b" stroke="#334155" stroke-width="1.5"/>
+  <line x1="486" y1="90" x2="486" y2="285" stroke="#0ea5e9" stroke-width="2" stroke-dasharray="4,4" opacity="0.6"/>
+  <text x="495" y="180" fill="#64748b" font-family="system-ui, sans-serif" font-size="10" font-weight="600" transform="rotate(90,495,180)">СТІНА (10 см)</text>
+
+  <!-- Weightbearing Lunge Phase 1: Neutral Half-Kneeling / Lunge -->
+  <!-- Back leg: Knee on ground at (200, 280), Hip at (270, 180) -->
+  <line x1="270" y1="180" x2="200" y2="280" stroke="#64748b" stroke-width="12" stroke-linecap="round"/>
+  <circle cx="200" cy="280" r="7" fill="#475569"/>
+  <!-- Back foot -->
+  <line x1="200" y1="280" x2="160" y2="285" stroke="#64748b" stroke-width="8" stroke-linecap="round"/>
+
+  <!-- Pelvis: (270, 180) -->
+  <circle cx="270" cy="180" r="13" fill="#334155"/>
+
+  <!-- Torso: Hip (270, 180) to Shoulders (285, 120) -->
+  <line x1="270" y1="180" x2="285" y2="120" stroke="#64748b" stroke-width="15" stroke-linecap="round"/>
+  <circle cx="290" cy="95" r="16" fill="#475569"/>
+
+  <!-- Front Leg (Testing Ankle):
+       Hip: (270, 180) to Front Knee (370, 220)
+       Knee (370, 220) directly vertical over Ankle (370, 280)
+       Foot: (350 to 410, 285), distance from toes (410) to wall (470) is 60px (approx 10-12 cm) -->
+  <line x1="270" y1="180" x2="370" y2="220" stroke="#94a3b8" stroke-width="14" stroke-linecap="round"/>
+  <line x1="370" y1="220" x2="370" y2="280" stroke="#94a3b8" stroke-width="14" stroke-linecap="round"/>
+  
+  <circle cx="370" cy="220" r="9" fill="#38bdf8" stroke="#0ea5e9" stroke-width="2"/>
+  <circle cx="370" cy="280" r="9" fill="#38bdf8" stroke="#0ea5e9" stroke-width="2"/>
+
+  <!-- Front Foot flat on floor -->
+  <path d="M 350 285 L 415 285 L 412 278 L 355 278 Z" fill="#64748b"/>
+  <text x="345" y="308" fill="#64748b" font-family="system-ui, sans-serif" font-size="10" font-weight="600">П'ята щільно притиснута</text>
+
+  <!-- Distance indicator to wall: from toes (415) to wall (470) -->
+  <line x1="415" y1="270" x2="470" y2="270" stroke="#38bdf8" stroke-width="1.5" stroke-dasharray="3,3"/>
+  <text x="430" y="262" fill="#38bdf8" font-family="system-ui, sans-serif" font-size="10" font-weight="700">10-12 см</text>
+
+  <!-- Forward Knee Drive Arrow -->
+  <path d="M 385 220 L 445 220 M 437 215 L 445 220 L 437 225" stroke="#38bdf8" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="390" y="205" fill="#38bdf8" font-family="system-ui, sans-serif" font-size="11" font-weight="600">Рух коліна вперед</text>
+
+  <!-- Phase Badge -->
+  <g transform="translate(30, 30)">
+    <rect width="250" height="32" rx="8" fill="#1e293b" stroke="#334155" stroke-width="1"/>
+    <circle cx="20" cy="16" r="6" fill="#94a3b8"/>
+    <text x="36" y="21" fill="#f1f5f9" font-family="system-ui, sans-serif" font-size="13" font-weight="700">ФАЗА 1: ВИХІДНИЙ ВИПАД (90°)</text>
+  </g>
+
+  <!-- Clinical Indicator -->
+  <g transform="translate(30, 75)">
+    <text x="0" y="0" fill="#94a3b8" font-family="system-ui, sans-serif" font-size="12" font-weight="500">
+      • Випад перед стіною, пальці передньої ноги за 10 см від стіни
+    </text>
+    <text x="0" y="20" fill="#94a3b8" font-family="system-ui, sans-serif" font-size="12" font-weight="500">
+      • Коліно знаходиться вертикально над гомілкостопом під кутом 90°
+    </text>
+  </g>
+
+  <!-- Status tag -->
+  <rect x="420" y="30" width="150" height="28" rx="6" fill="rgba(100,116,139,0.2)" stroke="#475569" stroke-width="1"/>
+  <text x="495" y="49" fill="#94a3b8" font-family="system-ui, sans-serif" font-size="11" font-weight="700" text-anchor="middle">Вихідне положення</text>
+</svg>

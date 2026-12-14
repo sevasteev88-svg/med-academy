@@ -1,0 +1,72 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 360" width="100%" height="100%">
+  <defs>
+    <linearGradient id="bgSsy2" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#0b1728"/>
+      <stop offset="100%" stop-color="#050b14"/>
+    </linearGradient>
+    <filter id="glowGreen" x="-20%" y="-20%" width="140%" height="140%">
+      <feGaussianBlur stdDeviation="4" result="blur" />
+      <feComposite in="SourceGraphic" in2="blur" operator="over" />
+    </filter>
+  </defs>
+
+  <rect width="600" height="360" fill="url(#bgSsy2)"/>
+  
+  <!-- Floor line -->
+  <line x1="40" y1="285" x2="560" y2="285" stroke="#1e293b" stroke-width="3" stroke-linecap="round"/>
+
+  <!-- Support Rack -->
+  <line x1="380" y1="80" x2="380" y2="285" stroke="#334155" stroke-width="6"/>
+
+  <!-- Sissy Squat Eccentric Dip (Knees forward, torso leaning back 45°) -->
+  <!-- Straight alignment reference line (Torso + Thighs: Shoulders 200, 160 to Knees 330, 240) -->
+  <line x1="180" y1="145" x2="350" y2="255" stroke="#22c55e" stroke-width="2" stroke-dasharray="6,4" opacity="0.6"/>
+
+  <!-- Head: (185, 130) -->
+  <circle cx="185" cy="130" r="18" fill="#475569"/>
+
+  <!-- Torso: Shoulders (200, 160) to Pelvis (265, 200) -->
+  <line x1="200" y1="160" x2="265" y2="200" stroke="#64748b" stroke-width="16" stroke-linecap="round"/>
+
+  <!-- Pelvis Lockout (No hip break): (265, 200) -->
+  <circle cx="265" cy="200" r="12" fill="#22c55e" stroke="#16a34a" stroke-width="3"/>
+
+  <!-- Thigh: Pelvis (265, 200) to Knee forward (330, 240) -->
+  <line x1="265" y1="200" x2="330" y2="240" stroke="#94a3b8" stroke-width="15" stroke-linecap="round"/>
+
+  <!-- Quadriceps Extreme Eccentric Activation Glow -->
+  <path d="M 270 192 L 325 232" stroke="#22c55e" stroke-width="7" stroke-linecap="round" filter="url(#glowGreen)"/>
+  <text x="250" y="235" fill="#4ade80" font-family="system-ui, sans-serif" font-size="11" font-weight="700">Ексцентрика квадрицепса</text>
+
+  <!-- Knee Joint (Deep acute bend, driven forward) -->
+  <circle cx="330" cy="240" r="10" fill="#38bdf8" stroke="#0ea5e9" stroke-width="2.5"/>
+
+  <!-- Shin from Knee (330, 240) back to elevated Toes (285, 280) -->
+  <line x1="330" y1="240" x2="285" y2="280" stroke="#94a3b8" stroke-width="13" stroke-linecap="round"/>
+  <circle cx="285" cy="280" r="6" fill="#38bdf8"/>
+
+  <!-- Arm holding rack -->
+  <line x1="200" y1="165" x2="380" y2="175" stroke="#64748b" stroke-width="7" stroke-linecap="round"/>
+  <circle cx="380" cy="175" r="6" fill="#38bdf8"/>
+
+  <!-- Target Alignment Badge -->
+  <rect x="420" y="30" width="150" height="30" rx="8" fill="rgba(34,197,94,0.15)" stroke="#22c55e" stroke-width="1.5"/>
+  <text x="495" y="50" fill="#4ade80" font-family="system-ui, sans-serif" font-size="12" font-weight="700" text-anchor="middle">Кут 45° (Ексцентрика)</text>
+
+  <!-- Phase Badge -->
+  <g transform="translate(30, 30)">
+    <rect width="210" height="32" rx="8" fill="#1e293b" stroke="#22c55e" stroke-width="1.5"/>
+    <circle cx="20" cy="16" r="6" fill="#22c55e"/>
+    <text x="36" y="21" fill="#4ade80" font-family="system-ui, sans-serif" font-size="13" font-weight="700">ФАЗА 2: НАХИЛ (СІССІ-ПРИСІД)</text>
+  </g>
+
+  <!-- Clinical Indicator -->
+  <g transform="translate(30, 75)">
+    <text x="0" y="0" fill="#94a3b8" font-family="system-ui, sans-serif" font-size="12" font-weight="500">
+      • Коліна спрямовуються вперед і вниз, корпус і стегна — єдина лінія
+    </text>
+    <text x="0" y="20" fill="#94a3b8" font-family="system-ui, sans-serif" font-size="12" font-weight="500">
+      • Без зламу в тазостегновому суглобі, максимальна ізольована робота квадрицепса
+    </text>
+  </g>
+</svg>
