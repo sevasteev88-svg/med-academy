@@ -39,6 +39,7 @@ import PlayerParentAccessCard from "@/components/parent/PlayerParentAccessCard";
 import { getPlayerParentAccessStateAction } from "@/actions/parent-portal-actions";
 import PlayerTreatmentsCard from "@/components/players/PlayerTreatmentsCard";
 import PlayerAnamnesisCard from "@/components/players/PlayerAnamnesisCard";
+import PlayerAllergyBadge from "@/components/players/PlayerAllergyBadge";
 import type { PlayerMedicalAnamnesis } from "@/types/player-anamnesis";
 import PlayerProfileTabs from "@/components/players/PlayerProfileTabs";
 import type { MedicalTreatmentEntry } from "@/types/pharmacy";
@@ -530,13 +531,7 @@ export default async function PlayerDetailPage({ params, searchParams }: { param
                     </span>
                   )}
                   {anamnesisRecord?.allergies && (
-                    <span
-                      className="px-2 py-0.5 rounded-lg bg-amber-500/15 border border-amber-500/30 text-amber-300 text-xs font-semibold flex items-center gap-1 shadow-sm"
-                      title={anamnesisRecord.allergies}
-                    >
-                      <span>⚠️</span>
-                      <span className="max-w-[140px] truncate">Алергія: {anamnesisRecord.allergies}</span>
-                    </span>
+                    <PlayerAllergyBadge allergies={anamnesisRecord.allergies} />
                   )}
                 </div>
 
