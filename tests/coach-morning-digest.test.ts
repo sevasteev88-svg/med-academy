@@ -265,4 +265,22 @@ describe("Ранковий звіт тренера у Telegram (Morning Digest)"
       "Must normalize source to valid wellness_entries CHECK values (player/kiosk/staff)"
     );
   });
+
+  it("source check: coach-daily cron надсилає ранковий звіт і тренерам, і у мед-чат лікаря з дедуплікацією", () => {
+    const cronSrc = fs.readFileSync(
+      path.join(process.cwd(), "src/app/api/cron/coach-daily/route.ts"),
+      "utf8"
+    );
+    assert.match(cronSrc, /sendClubMedicalMorningDigestInternal/);
+    assert.match(cronSrc, /deliveredKeys/);
+    assert.match(cronSrc, /encrypted_medical_chat_id/);
+
+    const serverSrc = fs.readFileSync(
+      path.join(process.cwd(), "src/lib/coach-telegram-server.ts"),
+      "utf8"
+    );
+    assert.match(serverSrc, /export async function sendClubMedicalMorningDigestInternal/);
+    assert.match(serverSrc, /getClubMedicalTelegramConfig/);
+    assert.match(serverSrc, /deliveredKeys\?\.has\(dedupKey\)/);
+  });
 });

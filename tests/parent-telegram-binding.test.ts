@@ -43,14 +43,20 @@ describe("Підключення батьків до Telegram-бота та на
     assert.equal(safety.safe, true);
   });
 
-  it("vercel.json запускає крон wellness-reminder о 12:00 за Києвом (10:00 UTC)", () => {
+  it("vercel.json запускає wellness-reminder об 11:45 (09:45 UTC), а coach-daily о 12:00 (10:00 UTC) за Києвом", () => {
     const vercelPath = path.resolve(process.cwd(), "vercel.json");
     const parsed = JSON.parse(fs.readFileSync(vercelPath, "utf8"));
     const reminderCron = (parsed.crons || []).find(
       (c: any) => c.path === "/api/cron/wellness-reminder"
     );
+    const coachDailyCron = (parsed.crons || []).find(
+      (c: any) => c.path === "/api/cron/coach-daily"
+    );
 
     assert.ok(reminderCron, "Крон /api/cron/wellness-reminder має бути присутній");
-    assert.equal(reminderCron.schedule, "0 10 * * *");
+    assert.equal(reminderCron.schedule, "45 9 * * *");
+
+    assert.ok(coachDailyCron, "Крон /api/cron/coach-daily має бути присутній");
+    assert.equal(coachDailyCron.schedule, "0 10 * * *");
   });
 });

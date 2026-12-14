@@ -1,7 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createAdminClient } from "@/utils/supabase/admin";
 import { getClubTelegramConfig } from "@/lib/club-telegram";
-import { sendCoachMorningDigestInternal, getCoachSession } from "@/lib/coach-telegram-server";
+import {
+  sendCoachMorningDigestInternal,
+  sendClubMedicalMorningDigestInternal,
+  getCoachSession,
+} from "@/lib/coach-telegram-server";
 import { verifyTimingSafeSecret } from "@/lib/server-secrets";
 
 export const dynamic = "force-dynamic";
@@ -44,6 +48,9 @@ export async function GET(req: NextRequest) {
       .eq("status", "active");
 
     let sent = 0;
+    let doctorSent = 0;
+    const deliveredKeys = new Set<string>();
+
     for (const b of bindings || []) {
       try {
         if (mode === "evening") {
@@ -73,20 +80,47 @@ export async function GET(req: NextRequest) {
           });
           sent++;
         } else {
-          await sendCoachMorningDigestInternal({
+          const res = await sendCoachMorningDigestInternal({
             coachUserId: b.coach_user_id,
             chatId: b.telegram_chat_id,
             clubId: b.club_id || undefined,
+            deliveredKeys,
           });
-          sent++;
+          if (res?.success) {
+            sent += res.sentCount ?? 1;
+          }
         }
       } catch {}
+    }
+
+    if (mode !== "evening") {
+      const { data: clubs } = await supabase
+        .from("clubs")
+        .select("id, settings");
+
+      const medicalClubs = (clubs || []).filter((c: any) =>
+        Boolean(c.settings?.telegram?.encrypted_medical_chat_id)
+      );
+
+      for (const club of medicalClubs) {
+        try {
+          const res = await sendClubMedicalMorningDigestInternal({
+            clubId: club.id,
+            appUrl,
+            deliveredKeys,
+          });
+          if (res?.success) {
+            doctorSent += res.sentCount || 0;
+          }
+        } catch {}
+      }
     }
 
     return NextResponse.json({
       success: true,
       mode,
       sent,
+      ...(mode !== "evening" ? { doctorSent } : {}),
     });
   } catch (err: any) {
     return NextResponse.json({ error: err?.message || "Internal error" }, { status: 500 });

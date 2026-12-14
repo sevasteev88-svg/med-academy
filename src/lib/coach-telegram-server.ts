@@ -1,5 +1,6 @@
 import { createAdminClient } from "@/utils/supabase/admin";
 import { getClubTelegramConfig } from "@/lib/club-telegram";
+import { getClubMedicalTelegramConfig } from "@/lib/medical-telegram";
 import { getClubDate, getClubTimezone } from "@/lib/club-timezone";
 import { memoryCoachSessions } from "@/lib/coach-telegram-state";
 import {
@@ -9,6 +10,121 @@ import {
 } from "@/lib/coach-telegram-digest";
 import type { CoachTelegramSessionDraft } from "@/types/telegram";
 import type { RpeScore } from "@/types/workload";
+
+async function loadTeamMorningDigest(
+  supabase: ReturnType<typeof createAdminClient>,
+  params: {
+    clubId: string;
+    team: { id: string; name: string };
+    dateStr: string;
+  }
+) {
+  const { clubId, team, dateStr } = params;
+
+  const { data: players } = await supabase
+    .from("players")
+    .select("id, first_name, last_name, archived_at")
+    .eq("club_id", clubId)
+    .eq("team_id", team.id)
+    .is("archived_at", null)
+    .order("last_name", { ascending: true });
+
+  const teamPlayers = players || [];
+  const playerIds = teamPlayers.map((p) => p.id);
+
+  const [weRes, wsRes, teamClubRes] = await Promise.all([
+    playerIds.length > 0
+      ? supabase
+          .from("wellness_entries")
+          .select("*")
+          .in("player_id", playerIds)
+          .eq("date", dateStr)
+      : Promise.resolve({ data: [] as any[] }),
+    playerIds.length > 0
+      ? supabase
+          .from("wellness_surveys")
+          .select("*")
+          .in("player_id", playerIds)
+          .eq("date", dateStr)
+      : Promise.resolve({ data: [] as any[] }),
+    supabase
+      .from("clubs")
+      .select("settings")
+      .eq("id", clubId)
+      .maybeSingle(),
+  ]);
+
+  const wellnessMap = new Map<string, DigestWellnessRecord>();
+  (weRes.data || []).forEach((w: any) => {
+    wellnessMap.set(
+      w.player_id,
+      mergeCoachDigestWellnessEntry(wellnessMap.get(w.player_id), w)
+    );
+  });
+
+  for (const s of wsRes.data || []) {
+    let extra: any = {};
+    if (s.notes && typeof s.notes === "string" && s.notes.startsWith("{")) {
+      try {
+        extra = JSON.parse(s.notes);
+      } catch {}
+    }
+    const surveyEntry: DigestWellnessRecord = {
+      player_id: s.player_id,
+      date: s.date,
+      sleep_quality: s.sleep_quality,
+      fatigue: s.fatigue_level,
+      soreness: s.muscle_soreness,
+      stress: s.stress_level,
+      sleep_hours: extra.sleep_hours ?? null,
+      pain: Boolean(extra.pain),
+      pain_vas: extra.pain_vas ?? null,
+      pain_locations:
+        extra.pain_locations || (s.soreness_location ? [s.soreness_location] : []),
+      pain_symptoms: extra.pain_symptoms || extra.painSymptoms || [],
+      pain_comment: extra.pain_comment || extra.painComment || null,
+      illness: Boolean(extra.illness),
+      body_temperature: extra.body_temperature ?? extra.temperature ?? null,
+      illness_symptoms: extra.illness_symptoms || extra.illnessSymptoms || [],
+      illness_comment: extra.illness_comment || extra.illnessComment || null,
+      comment: extra.comment || (s.notes?.startsWith("{") ? null : s.notes),
+      source: extra.source || null,
+      filled_by: s.filled_by || extra.filled_by || null,
+    };
+    wellnessMap.set(
+      s.player_id,
+      mergeCoachDigestWellnessEntry(wellnessMap.get(s.player_id), surveyEntry)
+    );
+  }
+
+  const clubSettings = ((teamClubRes.data as any)?.settings || {}) as Record<string, any>;
+  const storedMap = (clubSettings.wellness_entries_store || {}) as Record<string, any>;
+  for (const entry of Object.values(storedMap)) {
+    if (
+      entry?.date === dateStr &&
+      entry?.player_id &&
+      playerIds.includes(entry.player_id)
+    ) {
+      wellnessMap.set(
+        entry.player_id,
+        mergeCoachDigestWellnessEntry(wellnessMap.get(entry.player_id), entry)
+      );
+    }
+  }
+
+  const digest = buildCoachMorningDigest({
+    teamName: team.name,
+    dateStr,
+    players: teamPlayers,
+    wellnessMap,
+    clubSettings,
+  });
+
+  return {
+    teamPlayers,
+    ...digest,
+  };
+}
 
 /**
  * Внутрішня серверна функція відправки ранкового світлофора (Morning Digest) тренеру.
@@ -20,6 +136,7 @@ export async function sendCoachMorningDigestInternal(params: {
   targetDate?: string;
   clubId?: string;
   teamId?: string;
+  deliveredKeys?: Set<string>;
 }) {
   const supabase = createAdminClient();
 
@@ -66,6 +183,7 @@ export async function sendCoachMorningDigestInternal(params: {
       .eq("club_id", clubId);
 
     let assignedTeams: { id: string; name: string }[] = [];
+    let isAllTeamsFallback = false;
     if (assignments && assignments.length > 0) {
       assignedTeams = assignments
         .filter((a: any) => a.teams && a.teams.club_id === clubId)
@@ -80,6 +198,22 @@ export async function sendCoachMorningDigestInternal(params: {
 
       if (memberTeam) {
         assignedTeams = [{ id: memberTeam.id, name: memberTeam.name }];
+      }
+    }
+
+    if (
+      assignedTeams.length === 0 &&
+      (coachClubMember.role === "doctor" || coachClubMember.role === "admin")
+    ) {
+      const { data: clubTeams } = await supabase
+        .from("teams")
+        .select("id, name")
+        .eq("club_id", clubId)
+        .order("name", { ascending: true });
+
+      if (clubTeams && clubTeams.length > 0) {
+        assignedTeams = clubTeams.map((t: any) => ({ id: t.id, name: t.name }));
+        isAllTeamsFallback = true;
       }
     }
 
@@ -109,106 +243,23 @@ export async function sendCoachMorningDigestInternal(params: {
       return { success: false, error: "TELEGRAM_BOT_TOKEN не налаштовано" };
     }
 
+    let sentCount = 0;
+
     // 3. Формуємо зведення для кожної команди
     for (const team of assignedTeams) {
-      const { data: players } = await supabase
-        .from("players")
-        .select("id, first_name, last_name, archived_at")
-        .eq("club_id", clubId)
-        .eq("team_id", team.id)
-        .is("archived_at", null)
-        .order("last_name", { ascending: true });
-
-      const teamPlayers = players || [];
-      const playerIds = teamPlayers.map((p) => p.id);
-
-      const [weRes, wsRes, teamClubRes] = await Promise.all([
-        playerIds.length > 0
-          ? supabase
-              .from("wellness_entries")
-              .select("*")
-              .in("player_id", playerIds)
-              .eq("date", dateStr)
-          : Promise.resolve({ data: [] as any[] }),
-        playerIds.length > 0
-          ? supabase
-              .from("wellness_surveys")
-              .select("*")
-              .in("player_id", playerIds)
-              .eq("date", dateStr)
-          : Promise.resolve({ data: [] as any[] }),
-        supabase
-          .from("clubs")
-          .select("settings")
-          .eq("id", clubId)
-          .maybeSingle(),
-      ]);
-
-      const wellnessMap = new Map<string, DigestWellnessRecord>();
-      (weRes.data || []).forEach((w: any) => {
-        wellnessMap.set(
-          w.player_id,
-          mergeCoachDigestWellnessEntry(wellnessMap.get(w.player_id), w)
-        );
-      });
-
-      for (const s of wsRes.data || []) {
-        let extra: any = {};
-        if (s.notes && typeof s.notes === "string" && s.notes.startsWith("{")) {
-          try {
-            extra = JSON.parse(s.notes);
-          } catch {}
-        }
-        const surveyEntry: DigestWellnessRecord = {
-          player_id: s.player_id,
-          date: s.date,
-          sleep_quality: s.sleep_quality,
-          fatigue: s.fatigue_level,
-          soreness: s.muscle_soreness,
-          stress: s.stress_level,
-          sleep_hours: extra.sleep_hours ?? null,
-          pain: Boolean(extra.pain),
-          pain_vas: extra.pain_vas ?? null,
-          pain_locations:
-            extra.pain_locations || (s.soreness_location ? [s.soreness_location] : []),
-          pain_symptoms: extra.pain_symptoms || extra.painSymptoms || [],
-          pain_comment: extra.pain_comment || extra.painComment || null,
-          illness: Boolean(extra.illness),
-          body_temperature: extra.body_temperature ?? extra.temperature ?? null,
-          illness_symptoms: extra.illness_symptoms || extra.illnessSymptoms || [],
-          illness_comment: extra.illness_comment || extra.illnessComment || null,
-          comment: extra.comment || (s.notes?.startsWith("{") ? null : s.notes),
-          source: extra.source || null,
-          filled_by: s.filled_by || extra.filled_by || null,
-        };
-        wellnessMap.set(
-          s.player_id,
-          mergeCoachDigestWellnessEntry(wellnessMap.get(s.player_id), surveyEntry)
-        );
+      const dedupKey = `${clubId}:${team.id}:${String(chatId).trim()}`;
+      if (params.deliveredKeys?.has(dedupKey)) {
+        continue;
       }
 
-      const clubSettings = ((teamClubRes.data as any)?.settings || {}) as Record<string, any>;
-      const storedMap = (clubSettings.wellness_entries_store || {}) as Record<string, any>;
-      for (const entry of Object.values(storedMap)) {
-        if (
-          entry?.date === dateStr &&
-          entry?.player_id &&
-          playerIds.includes(entry.player_id)
-        ) {
-          wellnessMap.set(
-            entry.player_id,
-            mergeCoachDigestWellnessEntry(wellnessMap.get(entry.player_id), entry)
-          );
-        }
-      }
+      const { teamPlayers, htmlMessage, pendingGroup } = await loadTeamMorningDigest(
+        supabase,
+        { clubId, team, dateStr }
+      );
 
-      const { htmlMessage, pendingGroup } = buildCoachMorningDigest({
-        teamName: team.name,
-        dateStr,
-        players: teamPlayers,
-        wellnessMap,
-        clubSettings,
-      });
+      if (isAllTeamsFallback && teamPlayers.length === 0) {
+        continue;
+      }
 
       const inlineKeyboard: any[][] = [
         [
@@ -227,7 +278,7 @@ export async function sendCoachMorningDigestInternal(params: {
         { text: "🏠 Головне меню", callback_data: "coach_main_menu" },
       ]);
 
-      await fetch(`https://api.telegram.org/bot${botToken}/sendMessage`, {
+      const res = await fetch(`https://api.telegram.org/bot${botToken}/sendMessage`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -238,11 +289,110 @@ export async function sendCoachMorningDigestInternal(params: {
         }),
         signal: AbortSignal.timeout(15000),
       });
+      const data = await res.json().catch(() => null);
+      if (res.ok && data?.ok) {
+        params.deliveredKeys?.add(dedupKey);
+        sentCount++;
+      }
     }
 
-    return { success: true };
+    return { success: true, sentCount };
   } catch (err: any) {
     return { success: false, error: err?.message || "Помилка відправки ранкового дайджесту" };
+  }
+}
+
+/**
+ * Надсилає ранковий звіт стану команд у закритий медичний Telegram-чат лікаря клубу.
+ */
+export async function sendClubMedicalMorningDigestInternal(params: {
+  clubId: string;
+  targetDate?: string;
+  appUrl?: string;
+  deliveredKeys?: Set<string>;
+}) {
+  try {
+    const { botToken, medicalChatId } = await getClubMedicalTelegramConfig(params.clubId);
+    if (!botToken || !medicalChatId) {
+      return { success: true, sentCount: 0, skipped: true };
+    }
+
+    const supabase = createAdminClient();
+    const timezone = await getClubTimezone(params.clubId);
+    const dateStr = params.targetDate || getClubDate(timezone);
+
+    const { data: teams } = await supabase
+      .from("teams")
+      .select("id, name")
+      .eq("club_id", params.clubId)
+      .order("name", { ascending: true });
+
+    let replyMarkup:
+      | { inline_keyboard: Array<Array<{ text: string; url: string }>> }
+      | undefined;
+
+    if (params.appUrl && /^https:\/\/.+/i.test(params.appUrl)) {
+      try {
+        const parsed = new URL(params.appUrl);
+        if (parsed.hostname !== "localhost" && parsed.hostname !== "127.0.0.1") {
+          replyMarkup = {
+            inline_keyboard: [
+              [
+                {
+                  text: "📊 Відкрити Готовність",
+                  url: `${params.appUrl.replace(/\/+$/, "")}/readiness`,
+                },
+              ],
+            ],
+          };
+        }
+      } catch {}
+    }
+
+    let sentCount = 0;
+
+    for (const team of teams || []) {
+      const dedupKey = `${params.clubId}:${team.id}:${medicalChatId.trim()}`;
+      if (params.deliveredKeys?.has(dedupKey)) {
+        continue;
+      }
+
+      const { teamPlayers, htmlMessage } = await loadTeamMorningDigest(supabase, {
+        clubId: params.clubId,
+        team,
+        dateStr,
+      });
+
+      if (teamPlayers.length === 0) {
+        continue;
+      }
+
+      const res = await fetch(`https://api.telegram.org/bot${botToken}/sendMessage`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          chat_id: medicalChatId,
+          text: htmlMessage,
+          parse_mode: "HTML",
+          ...(replyMarkup ? { reply_markup: replyMarkup } : {}),
+        }),
+        signal: AbortSignal.timeout(15000),
+      });
+
+      const data = await res.json().catch(() => null);
+      if (res.ok && data?.ok) {
+        params.deliveredKeys?.add(dedupKey);
+        sentCount++;
+      }
+    }
+
+    return { success: true, sentCount };
+  } catch (err: any) {
+    return {
+      success: false,
+      sentCount: 0,
+      error: err?.message || "Помилка відправки ранкового дайджесту лікарю",
+    };
   }
 }
 
