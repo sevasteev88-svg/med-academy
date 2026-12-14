@@ -87,6 +87,7 @@ export async function submitRtpClearanceAction(
   }
 
   revalidatePath(`/injuries/${injuryId}`);
+  revalidatePath("/team/readiness");
   revalidatePath("/availability");
   revalidatePath("/exams/upcoming");
   revalidatePath("/rtp");

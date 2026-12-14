@@ -133,6 +133,7 @@ async function insertInjury(input: CreateInjuryInput) {
   });
 
   revalidatePath("/injuries", "page");
+  revalidatePath("/team/readiness", "page");
   revalidatePath("/players/[id]", "page");
   revalidatePath("/", "page");
 

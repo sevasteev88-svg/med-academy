@@ -6,13 +6,22 @@ import type {
   PlayerReadinessResult,
   ManualReadinessColor,
   ReadinessOverride,
+  ReadinessTrendPoint,
+  ReadinessMedicalCase,
+  ReadinessColor,
+} from "@/lib/readiness";
+import {
+  findCoveringMedicalCase,
+  hasPainLocationMismatch,
 } from "@/lib/readiness";
 import {
   overridePlayerReadinessAction,
   clearPlayerReadinessOverrideAction,
+  getPlayerReadinessDayAction,
+  getPlayerWellnessCalendarMonthAction,
 } from "@/actions/readiness-actions";
 import { WEARABLES_DISCLAIMER_TEXT } from "@/lib/wearables-constants";
-import { formatPainLocation } from "@/lib/dictionaries";
+import { formatPainLocation, formatLocation, formatSide } from "@/lib/dictionaries";
 import type { InjuryLocation, InjurySide, InjuryType } from "@/types/database";
 import {
   getPlayerTelegramBindingAction,
@@ -133,6 +142,35 @@ function buildIllnessUrl(
   return `/injuries/new?playerId=${playerId}&type=other&location=other&side=bilateral&vas=0&date=${date}&onset=gradual&mechanism=non_contact&osiics=INFC&isIllness=true&desc=${encodeURIComponent(desc)}`;
 }
 
+const UA_MONTH_NAMES = [
+  "Січень",
+  "Лютий",
+  "Березень",
+  "Квітень",
+  "Травень",
+  "Червень",
+  "Липень",
+  "Серпень",
+  "Вересень",
+  "Жовтень",
+  "Листопад",
+  "Грудень",
+];
+
+const UA_WEEKDAYS = ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Нд"];
+
+function formatShortDayMonth(dateStr?: string | null): string {
+  if (!dateStr) return "";
+  const parts = dateStr.split("-");
+  return parts.length === 3 ? `${parts[2]}.${parts[1]}` : dateStr;
+}
+
+function formatFullUaDate(dateStr?: string | null): string {
+  if (!dateStr) return "";
+  const parts = dateStr.split("-");
+  return parts.length === 3 ? `${parts[2]}.${parts[1]}.${parts[0]}` : dateStr;
+}
+
 export interface DoctorPlayerReadinessModalProps {
   player: PlayerReadinessResult;
   onClose: () => void;
@@ -140,6 +178,7 @@ export interface DoctorPlayerReadinessModalProps {
   onOverrideSaved?: (playerId: string, override: ReadinessOverride | null) => void;
   isPendingAck?: boolean;
   initialDate?: string;
+  todayDate?: string;
   userRole?: "coach" | "doctor" | "admin";
 }
 
@@ -150,29 +189,171 @@ export function DoctorPlayerReadinessModal({
   onOverrideSaved,
   isPendingAck,
   initialDate,
+  todayDate,
   userRole,
 }: DoctorPlayerReadinessModalProps) {
   const isDoctorOrAdmin = userRole !== "coach";
   const [activeDate, setActiveDate] = useState<string>(initialDate || player.date);
 
+  const effectiveTodayDate = todayDate || player.date;
+  const isActualToday = activeDate >= effectiveTodayDate;
+
   // Знаходимо точку тренду для вибраного дня
   const activePoint = player.trendLast7Days?.find((pt) => pt.date === activeDate);
   const isSelectedToday = activeDate === player.date;
+  const isIn7DayStrip = Boolean(activePoint);
 
-  // Деталі анкети для вибраного дня (якщо сьогодні — з doctorDetails, якщо інший день — з activePoint.details)
+  // Архівні дні (>7 днів) та спливаючий календар
+  const [historicalDayCache, setHistoricalDayCache] = useState<
+    Record<
+      string,
+      {
+        point: ReadinessTrendPoint;
+        medicalCases: ReadinessMedicalCase[];
+        wearables: NonNullable<PlayerReadinessResult["doctorDetails"]>["wearables"] | null;
+      }
+    >
+  >({});
+  const [archiveErrors, setArchiveErrors] = useState<Record<string, string>>({});
+
+  const [isCalendarOpen, setIsCalendarOpen] = useState(false);
+  const initParts = (initialDate || player.date).split("-").map(Number);
+  const [calendarYear, setCalendarYear] = useState<number>(initParts[0] || 2026);
+  const [calendarMonth, setCalendarMonth] = useState<number>(initParts[1] || 1);
+  const [monthCache, setMonthCache] = useState<
+    Record<
+      string,
+      Record<
+        string,
+        {
+          status: ReadinessColor;
+          hasPain: boolean;
+          hasIllness: boolean;
+          hasInjuryCase: boolean;
+          hasIllnessCase: boolean;
+        }
+      >
+    >
+  >({});
+  const [loadingMonthKey, setLoadingMonthKey] = useState<string | null>(null);
+
+  const loadMonthData = React.useCallback(
+    (year: number, month: number) => {
+      const monthKey = `${year}-${String(month).padStart(2, "0")}`;
+      if (monthCache[monthKey] || loadingMonthKey === monthKey) return;
+      setLoadingMonthKey(monthKey);
+      getPlayerWellnessCalendarMonthAction({
+        playerId: player.playerId,
+        year,
+        month,
+      })
+        .then((res) => {
+          if (res.success && res.days) {
+            setMonthCache((prev) => ({
+              ...prev,
+              [monthKey]: res.days!,
+            }));
+          }
+        })
+        .finally(() => {
+          setLoadingMonthKey((cur) => (cur === monthKey ? null : cur));
+        });
+    },
+    [monthCache, loadingMonthKey, player.playerId]
+  );
+
+  useEffect(() => {
+    if (isIn7DayStrip || historicalDayCache[activeDate] || archiveErrors[activeDate]) {
+      return;
+    }
+    let isMounted = true;
+    getPlayerReadinessDayAction({ playerId: player.playerId, date: activeDate })
+      .then((res) => {
+        if (!isMounted) return;
+        if (res.success && res.point) {
+          setHistoricalDayCache((prev) => ({
+            ...prev,
+            [activeDate]: {
+              point: res.point!,
+              medicalCases: res.medicalCases ?? [],
+              wearables: res.wearables ?? null,
+            },
+          }));
+        } else {
+          setArchiveErrors((prev) => ({
+            ...prev,
+            [activeDate]: res.error || "Не вдалося завантажити дані за обрану дату",
+          }));
+        }
+      })
+      .catch((err: unknown) => {
+        if (isMounted) {
+          const msg = err instanceof Error ? err.message : "Помилка мережі";
+          setArchiveErrors((prev) => ({
+            ...prev,
+            [activeDate]: msg,
+          }));
+        }
+      });
+
+    return () => {
+      isMounted = false;
+    };
+  }, [activeDate, isIn7DayStrip, historicalDayCache, archiveErrors, player.playerId]);
+
+  const archivedEntry = !isIn7DayStrip ? historicalDayCache[activeDate] : undefined;
+  const archiveError = !isIn7DayStrip ? archiveErrors[activeDate] || null : null;
+  const loadingArchiveDate =
+    !isIn7DayStrip && !archivedEntry && !archiveError ? activeDate : null;
+
+  // Деталі анкети для вибраного дня (сьогодні / 7-денна стрічка / архівний день з календаря)
   const details = isSelectedToday
     ? player.doctorDetails
-    : activePoint?.details || null;
+    : isIn7DayStrip
+    ? activePoint?.details || null
+    : archivedEntry?.point.details || null;
 
   const isAck = isSelectedToday
     ? player.isAcknowledged
-    : Boolean(activePoint?.isAcknowledged);
+    : isIn7DayStrip
+    ? Boolean(activePoint?.isAcknowledged)
+    : Boolean(archivedEntry?.point.isAcknowledged);
 
   const ackRole = isSelectedToday
     ? player.reviewedByRole
-    : activePoint?.reviewedByRole;
+    : isIn7DayStrip
+    ? activePoint?.reviewedByRole
+    : archivedEntry?.point.reviewedByRole;
 
-  const wearables = isSelectedToday ? player.doctorDetails?.wearables : null;
+  const activeMedicalCases =
+    !isIn7DayStrip && archivedEntry
+      ? archivedEntry.medicalCases
+      : (player.medicalCases ?? []);
+
+  const wearables = isSelectedToday
+    ? player.doctorDetails?.wearables
+    : !isIn7DayStrip
+    ? (archivedEntry?.wearables ?? null)
+    : null;
+
+  const coveringInjury = findCoveringMedicalCase(
+    activeMedicalCases,
+    "injury",
+    activeDate,
+    isActualToday
+  );
+  const coveringIllness = findCoveringMedicalCase(
+    activeMedicalCases,
+    "illness",
+    activeDate,
+    isActualToday
+  );
+  const locationMismatch = Boolean(
+    details?.pain &&
+      coveringInjury &&
+      coveringInjury.status !== "closed" &&
+      hasPainLocationMismatch(details.painLocations, coveringInjury)
+  );
 
   // Telegram та відповідь лікаря
   const [telegramStatus, setTelegramStatus] = useState<{
@@ -391,6 +572,19 @@ export function DoctorPlayerReadinessModal({
         if (onAcknowledge) {
           onAcknowledge(player.playerId, activeDate);
         }
+        if (!isIn7DayStrip && historicalDayCache[activeDate]) {
+          setHistoricalDayCache((prev) => ({
+            ...prev,
+            [activeDate]: {
+              ...prev[activeDate],
+              point: {
+                ...prev[activeDate].point,
+                isAcknowledged: true,
+                reviewedByRole: (userRole as any) || "doctor",
+              },
+            },
+          }));
+        }
       } else {
         setRecFeedback({ success: false, msg: res.error || "Помилка відправки" });
       }
@@ -436,16 +630,36 @@ export function DoctorPlayerReadinessModal({
           </button>
         </div>
 
-        {/* 7-ДЕННИЙ МІНІ-КАЛЕНДАР ДЛЯ ПЕРЕГЛЯДУ ІСТОРІЇ ГРАВЦЯ */}
-        <div className="p-3 rounded-2xl bg-slate-950/80 border border-slate-800 space-y-2">
-          <div className="flex items-center justify-between">
+        {/* 7-ДЕННИЙ МІНІ-КАЛЕНДАР ТА СПЛИВАЮЧИЙ КАЛЕНДАР ІСТОРІЇ (>7 ДНІВ) */}
+        <div className="p-3 rounded-2xl bg-slate-950/80 border border-slate-800 space-y-2.5">
+          <div className="flex items-center justify-between gap-2 flex-wrap">
             <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider flex items-center gap-1.5">
               <span>🗓️</span>
               <span>Історія анкети за 7 днів</span>
             </span>
-            <span className="text-[10px] text-slate-500 font-medium">
-              Оберіть день для перегляду
-            </span>
+            <div className="flex items-center gap-2">
+              <span className="hidden sm:inline text-[10px] text-slate-500 font-medium">
+                Оберіть день або відкрийте календар
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  const nextOpen = !isCalendarOpen;
+                  setIsCalendarOpen(nextOpen);
+                  if (nextOpen) {
+                    loadMonthData(calendarYear, calendarMonth);
+                  }
+                }}
+                className={`px-2.5 py-1 rounded-lg border text-[11px] font-semibold transition-all cursor-pointer flex items-center gap-1.5 ${
+                  isCalendarOpen || !isIn7DayStrip
+                    ? "bg-sky-500/20 border-sky-400/60 text-sky-200"
+                    : "bg-slate-900 border-slate-700 text-slate-300 hover:border-slate-600 hover:text-white"
+                }`}
+              >
+                <span>📅</span>
+                <span>{isCalendarOpen ? "Згорнути календар" : "Календар (інша дата)"}</span>
+              </button>
+            </div>
           </div>
 
           <div className="grid grid-cols-7 gap-1.5">
@@ -468,7 +682,10 @@ export function DoctorPlayerReadinessModal({
                 <button
                   key={pt.date}
                   type="button"
-                  onClick={() => setActiveDate(pt.date)}
+                  onClick={() => {
+                    setActiveDate(pt.date);
+                    setIsCalendarOpen(false);
+                  }}
                   className={`flex flex-col items-center p-2 rounded-xl border text-center transition-all cursor-pointer ${
                     isSelected
                       ? "bg-sky-500/20 border-sky-400 text-white shadow-[0_0_12px_rgba(56,189,248,0.3)] ring-1 ring-sky-400"
@@ -486,6 +703,182 @@ export function DoctorPlayerReadinessModal({
               );
             })}
           </div>
+
+          {!isIn7DayStrip && (
+            <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl bg-sky-950/30 border border-sky-500/30 text-[11px]">
+              <span className="text-sky-200 font-medium">
+                📅 Обрано дату з архіву:{" "}
+                <strong className="font-mono text-white">{formatFullUaDate(activeDate)}</strong>
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveDate(player.date);
+                  setIsCalendarOpen(false);
+                }}
+                className="px-2.5 py-1 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-[11px] font-bold transition-colors cursor-pointer"
+              >
+                Повернутися до сьогодні
+              </button>
+            </div>
+          )}
+
+          {isCalendarOpen && (
+            <div className="p-3 rounded-xl bg-slate-900/95 border border-slate-700/80 space-y-2.5 shadow-xl">
+              {(() => {
+                const maxParts = effectiveTodayDate.split("-").map(Number);
+                const maxYear = maxParts[0] || 2026;
+                const maxMonth = maxParts[1] || 12;
+                const canGoNext =
+                  calendarYear < maxYear ||
+                  (calendarYear === maxYear && calendarMonth < maxMonth);
+
+                const monthKey = `${calendarYear}-${String(calendarMonth).padStart(2, "0")}`;
+                const monthDays = monthCache[monthKey] || {};
+                const daysInMonth = new Date(
+                  Date.UTC(calendarYear, calendarMonth, 0)
+                ).getUTCDate();
+                const firstDayOffset =
+                  (new Date(Date.UTC(calendarYear, calendarMonth - 1, 1)).getUTCDay() + 6) % 7;
+
+                const handlePrevMonth = () => {
+                  const nextYear = calendarMonth === 1 ? calendarYear - 1 : calendarYear;
+                  const nextMonth = calendarMonth === 1 ? 12 : calendarMonth - 1;
+                  setCalendarYear(nextYear);
+                  setCalendarMonth(nextMonth);
+                  loadMonthData(nextYear, nextMonth);
+                };
+
+                const handleNextMonth = () => {
+                  if (!canGoNext) return;
+                  const nextYear = calendarMonth === 12 ? calendarYear + 1 : calendarYear;
+                  const nextMonth = calendarMonth === 12 ? 1 : calendarMonth + 1;
+                  setCalendarYear(nextYear);
+                  setCalendarMonth(nextMonth);
+                  loadMonthData(nextYear, nextMonth);
+                };
+
+                return (
+                  <>
+                    <div className="flex items-center justify-between gap-2">
+                      <button
+                        type="button"
+                        onClick={handlePrevMonth}
+                        className="w-7 h-7 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold flex items-center justify-center cursor-pointer"
+                        title="Попередній місяць"
+                      >
+                        ◀
+                      </button>
+                      <div className="text-xs font-bold text-white flex items-center gap-2">
+                        <span>
+                          {UA_MONTH_NAMES[calendarMonth - 1]} {calendarYear}
+                        </span>
+                        {loadingMonthKey === monthKey && (
+                          <span className="text-[10px] text-sky-400 font-normal">
+                            завантаження...
+                          </span>
+                        )}
+                      </div>
+                      <button
+                        type="button"
+                        disabled={!canGoNext}
+                        onClick={handleNextMonth}
+                        className="w-7 h-7 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-30 disabled:cursor-not-allowed text-slate-200 text-xs font-bold flex items-center justify-center cursor-pointer"
+                        title="Наступний місяць"
+                      >
+                        ▶
+                      </button>
+                    </div>
+
+                    <div className="grid grid-cols-7 gap-1 text-center text-[10px] text-slate-500 font-semibold">
+                      {UA_WEEKDAYS.map((wd) => (
+                        <div key={wd} className="py-1">
+                          {wd}
+                        </div>
+                      ))}
+                    </div>
+
+                    <div className="grid grid-cols-7 gap-1">
+                      {Array.from({ length: firstDayOffset }).map((_, idx) => (
+                        <div key={`empty_${idx}`} />
+                      ))}
+                      {Array.from({ length: daysInMonth }).map((_, idx) => {
+                        const dayNum = idx + 1;
+                        const dayStr = `${monthKey}-${String(dayNum).padStart(2, "0")}`;
+                        const isFutureDay = dayStr > effectiveTodayDate;
+                        const isSelected = dayStr === activeDate;
+                        const info = monthDays[dayStr];
+                        const hasCase = Boolean(info?.hasInjuryCase || info?.hasIllnessCase);
+
+                        const statusDot =
+                          info?.status === "green"
+                            ? "bg-emerald-400"
+                            : info?.status === "yellow"
+                            ? "bg-amber-400"
+                            : info?.status === "red"
+                            ? "bg-rose-500"
+                            : null;
+
+                        return (
+                          <button
+                            key={dayStr}
+                            type="button"
+                            disabled={isFutureDay}
+                            onClick={() => {
+                              setActiveDate(dayStr);
+                              setIsCalendarOpen(false);
+                            }}
+                            className={`relative flex flex-col items-center justify-center py-1.5 rounded-lg border text-[11px] font-mono transition-all ${
+                              isFutureDay
+                                ? "opacity-25 cursor-not-allowed border-transparent text-slate-600"
+                                : isSelected
+                                ? "bg-sky-500/25 border-sky-400 text-white font-bold ring-1 ring-sky-400 cursor-pointer"
+                                : hasCase
+                                ? "bg-indigo-950/40 border-indigo-500/40 text-indigo-100 hover:border-indigo-400 cursor-pointer"
+                                : "bg-slate-950/60 border-slate-800/80 text-slate-300 hover:border-slate-600 hover:bg-slate-800/70 cursor-pointer"
+                            }`}
+                          >
+                            <span>{dayNum}</span>
+                            <span className="flex items-center gap-0.5 h-1.5 mt-0.5">
+                              {statusDot && (
+                                <span className={`w-1.5 h-1.5 rounded-full ${statusDot}`} />
+                              )}
+                              {hasCase && (
+                                <span
+                                  className={`w-1.5 h-1.5 rounded-full ${
+                                    info?.hasIllnessCase ? "bg-amber-300" : "bg-indigo-400"
+                                  }`}
+                                />
+                              )}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-3 pt-1.5 border-t border-slate-800/80 text-[10px] text-slate-400">
+                      <span className="inline-flex items-center gap-1">
+                        <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
+                        <span>Оптимально</span>
+                      </span>
+                      <span className="inline-flex items-center gap-1">
+                        <span className="w-1.5 h-1.5 rounded-full bg-amber-400" />
+                        <span>Увага</span>
+                      </span>
+                      <span className="inline-flex items-center gap-1">
+                        <span className="w-1.5 h-1.5 rounded-full bg-rose-500" />
+                        <span>Ризик</span>
+                      </span>
+                      <span className="inline-flex items-center gap-1">
+                        <span className="w-1.5 h-1.5 rounded-full bg-indigo-400" />
+                        <span>Травма / реаб.</span>
+                      </span>
+                    </div>
+                  </>
+                );
+              })()}
+            </div>
+          )}
         </div>
 
         {/* СТАТУС СВІТЛОФОРА ТА РЕКОМЕНДАЦІЯ ДЛЯ ОБРАНОГО ДНЯ */}
@@ -503,10 +896,25 @@ export function DoctorPlayerReadinessModal({
             </div>
             <div className="flex items-center gap-2 mt-0.5">
               <span className="text-sm font-bold text-white">
-                {isSelectedToday ? player.statusLabel : (activePoint?.label || (activePoint?.status === "gray" ? "Не заповнив" : "Заповнено"))}
+                {isSelectedToday
+                  ? player.statusLabel
+                  : isIn7DayStrip
+                  ? activePoint?.label ||
+                    (activePoint?.status === "gray" ? "Не заповнив" : "Заповнено")
+                  : loadingArchiveDate === activeDate
+                  ? "Завантаження..."
+                  : archivedEntry?.point.label ||
+                    (archivedEntry?.point.status === "gray" ? "Не заповнив" : "Заповнено")}
               </span>
               <span className="text-xs text-slate-400">
-                • {isSelectedToday ? player.actionPrompt : (details ? "Звіт збережено" : "Анкету в цей день не заповнено")}
+                •{" "}
+                {isSelectedToday
+                  ? player.actionPrompt
+                  : details
+                  ? "Звіт збережено"
+                  : loadingArchiveDate === activeDate
+                  ? "Отримання даних з архіву..."
+                  : "Анкету в цей день не заповнено"}
               </span>
             </div>
           </div>
@@ -529,8 +937,30 @@ export function DoctorPlayerReadinessModal({
               ) : (
                 <button
                   type="button"
-                  disabled={isPendingAck || (!details && activePoint?.status === "gray" && !isSelectedToday)}
-                  onClick={() => onAcknowledge(player.playerId, activeDate)}
+                  disabled={
+                    isPendingAck ||
+                    (!details &&
+                      !isSelectedToday &&
+                      (isIn7DayStrip
+                        ? activePoint?.status === "gray"
+                        : !archivedEntry || archivedEntry.point.status === "gray"))
+                  }
+                  onClick={() => {
+                    onAcknowledge(player.playerId, activeDate);
+                    if (!isIn7DayStrip && historicalDayCache[activeDate]) {
+                      setHistoricalDayCache((prev) => ({
+                        ...prev,
+                        [activeDate]: {
+                          ...prev[activeDate],
+                          point: {
+                            ...prev[activeDate].point,
+                            isAcknowledged: true,
+                            reviewedByRole: (userRole as any) || "doctor",
+                          },
+                        },
+                      }));
+                    }
+                  }}
                   className="px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-sky-600 to-blue-600 hover:from-sky-500 hover:to-blue-500 text-white text-xs font-bold transition-all shadow-md shadow-sky-600/25 active:scale-95 disabled:opacity-40 flex items-center gap-1.5 cursor-pointer"
                 >
                   <span>👁️</span>
@@ -548,7 +978,18 @@ export function DoctorPlayerReadinessModal({
             <span>Відповіді щоденної анкети</span>
           </h4>
 
-          {details ? (
+          {!isIn7DayStrip && loadingArchiveDate === activeDate && !archivedEntry ? (
+            <div className="p-6 text-center rounded-2xl bg-slate-950/40 border border-slate-800 text-slate-300 text-xs space-y-1.5">
+              <span className="text-xl block animate-pulse">⏳</span>
+              <span className="font-semibold">
+                Завантаження анкети за {formatFullUaDate(activeDate)}...
+              </span>
+            </div>
+          ) : !isIn7DayStrip && archiveError && !archivedEntry ? (
+            <div className="p-5 text-center rounded-2xl bg-rose-950/30 border border-rose-500/30 text-rose-300 text-xs">
+              {archiveError}
+            </div>
+          ) : details ? (
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
               <div className="p-3 rounded-xl bg-slate-950/80 border border-slate-800">
                 <span className="text-[10px] text-slate-400 block">Якість сну</span>
@@ -677,9 +1118,95 @@ export function DoctorPlayerReadinessModal({
                     )}
                   </div>
 
-                  {/* Швидка дія: фіксація травми */}
-                  <div className="pt-3 border-t border-slate-800/80 mt-3">
-                    {isDoctorOrAdmin ? (
+                  {/* Швидка дія: фіксація або статус відкритої травми */}
+                  <div className="pt-3 border-t border-slate-800/80 mt-3 space-y-2">
+                    {coveringInjury ? (
+                      <div className="space-y-2">
+                        <div
+                          className={`p-2.5 rounded-xl border text-xs space-y-1 ${
+                            coveringInjury.status === "closed"
+                              ? "bg-emerald-950/30 border-emerald-500/35 text-emerald-200"
+                              : coveringInjury.status === "rehabilitation"
+                              ? "bg-indigo-950/40 border-indigo-500/40 text-indigo-100"
+                              : "bg-violet-950/40 border-violet-500/40 text-violet-100"
+                          }`}
+                        >
+                          <div className="font-bold flex items-center gap-1.5">
+                            <span>
+                              {coveringInjury.status === "closed"
+                                ? "✅ Випадок закрито"
+                                : coveringInjury.status === "rehabilitation"
+                                ? "🏃 Травму зафіксовано · на реабілітації"
+                                : "🩹 Травму зафіксовано (гостра фаза)"}
+                            </span>
+                          </div>
+                          <div className="text-[11px] text-slate-300">
+                            з {formatShortDayMonth(coveringInjury.dateOfInjury)}
+                            {coveringInjury.status === "closed" && coveringInjury.actualReturnDate
+                              ? ` по ${formatShortDayMonth(coveringInjury.actualReturnDate)}`
+                              : ""}
+                            {" · "}
+                            {formatLocation(coveringInjury.location)}
+                            {coveringInjury.side && coveringInjury.side !== "bilateral"
+                              ? ` (${formatSide(coveringInjury.side).toLowerCase()})`
+                              : ""}
+                            {coveringInjury.expectedReturnDate && coveringInjury.status !== "closed"
+                              ? ` · RTP ~${formatShortDayMonth(coveringInjury.expectedReturnDate)}`
+                              : ""}
+                          </div>
+                        </div>
+
+                        {locationMismatch && (
+                          <div className="p-2 rounded-xl bg-amber-950/40 border border-amber-500/40 text-amber-200 text-[11px] font-medium">
+                            ⚠️ Нова локалізація болю відрізняється від активної травми (
+                            {formatLocation(coveringInjury.location)})
+                          </div>
+                        )}
+
+                        <div className="flex flex-wrap items-center gap-2">
+                          <Link
+                            href={`/injuries/${coveringInjury.id}`}
+                            className="px-3 py-1.5 rounded-xl bg-indigo-600/80 hover:bg-indigo-500 text-white text-xs font-bold transition-all inline-flex items-center gap-1.5"
+                          >
+                            <span>Картка травми →</span>
+                          </Link>
+                          {isDoctorOrAdmin && coveringInjury.status !== "closed" && (
+                            <Link
+                              href={`/exams/new/${coveringInjury.id}`}
+                              className="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-semibold transition-all inline-flex items-center gap-1.5"
+                            >
+                              <span>🩺 Записати огляд</span>
+                            </Link>
+                          )}
+                        </div>
+
+                        {isDoctorOrAdmin && (
+                          <div className="text-right pt-0.5">
+                            {locationMismatch && details.painLocations?.[0] ? (
+                              <Link
+                                href={buildInjuryUrl(player.playerId, activeDate, details)}
+                                className="text-[11px] font-semibold text-amber-300 hover:text-amber-200 transition-colors inline-flex items-center gap-1"
+                              >
+                                <span>
+                                  + Зафіксувати нову травму ({formatPainLocation(details.painLocations[0])})
+                                </span>
+                              </Link>
+                            ) : (
+                              <Link
+                                href={
+                                  details.pain
+                                    ? buildInjuryUrl(player.playerId, activeDate, details)
+                                    : `/injuries/new?playerId=${player.playerId}&date=${activeDate}`
+                                }
+                                className="text-[10px] text-slate-400 hover:text-slate-200 transition-colors inline-flex items-center gap-1"
+                              >
+                                <span>+ Зафіксувати нову / іншу травму</span>
+                              </Link>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    ) : isDoctorOrAdmin ? (
                       details.pain ? (
                         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                           <span className="text-[10px] text-rose-300/80">Потребує огляду:</span>
@@ -769,9 +1296,70 @@ export function DoctorPlayerReadinessModal({
                     )}
                   </div>
 
-                  {/* Швидка дія: фіксація захворювання / лікарняного */}
-                  <div className="pt-3 border-t border-slate-800/80 mt-3">
-                    {isDoctorOrAdmin ? (
+                  {/* Швидка дія: фіксація або статус відкритого захворювання / лікарняного */}
+                  <div className="pt-3 border-t border-slate-800/80 mt-3 space-y-2">
+                    {coveringIllness ? (
+                      <div className="space-y-2">
+                        <div
+                          className={`p-2.5 rounded-xl border text-xs space-y-1 ${
+                            coveringIllness.status === "closed"
+                              ? "bg-emerald-950/30 border-emerald-500/35 text-emerald-200"
+                              : "bg-amber-950/40 border-amber-500/40 text-amber-100"
+                          }`}
+                        >
+                          <div className="font-bold flex items-center gap-1.5">
+                            <span>
+                              {coveringIllness.status === "closed"
+                                ? "✅ Лікарняний закрито"
+                                : coveringIllness.status === "rehabilitation"
+                                ? "🤒 Захворювання зафіксовано · відновлення"
+                                : "🤒 Захворювання зафіксовано · лікарняний"}
+                            </span>
+                          </div>
+                          <div className="text-[11px] text-slate-300">
+                            з {formatShortDayMonth(coveringIllness.dateOfInjury)}
+                            {coveringIllness.status === "closed" && coveringIllness.actualReturnDate
+                              ? ` по ${formatShortDayMonth(coveringIllness.actualReturnDate)}`
+                              : ""}
+                            {coveringIllness.expectedReturnDate && coveringIllness.status !== "closed"
+                              ? ` · до ~${formatShortDayMonth(coveringIllness.expectedReturnDate)}`
+                              : ""}
+                          </div>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-2">
+                          <Link
+                            href={`/injuries/${coveringIllness.id}`}
+                            className="px-3 py-1.5 rounded-xl bg-amber-600/80 hover:bg-amber-500 text-white text-xs font-bold transition-all inline-flex items-center gap-1.5"
+                          >
+                            <span>Картка випадку →</span>
+                          </Link>
+                          {isDoctorOrAdmin && coveringIllness.status !== "closed" && (
+                            <Link
+                              href={`/exams/new/${coveringIllness.id}`}
+                              className="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-semibold transition-all inline-flex items-center gap-1.5"
+                            >
+                              <span>🩺 Записати огляд</span>
+                            </Link>
+                          )}
+                        </div>
+
+                        {isDoctorOrAdmin && (
+                          <div className="text-right pt-0.5">
+                            <Link
+                              href={
+                                details.illness
+                                  ? buildIllnessUrl(player.playerId, activeDate, details)
+                                  : `/injuries/new?playerId=${player.playerId}&type=other&location=other&vas=0&date=${activeDate}&onset=gradual&mechanism=non_contact&osiics=INFC&isIllness=true`
+                              }
+                              className="text-[10px] text-slate-400 hover:text-slate-200 transition-colors inline-flex items-center gap-1"
+                            >
+                              <span>+ Оформити новий лікарняний</span>
+                            </Link>
+                          </div>
+                        )}
+                      </div>
+                    ) : isDoctorOrAdmin ? (
                       details.illness ? (
                         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                           <span className="text-[10px] text-amber-300/80">Оформити ізоляцію:</span>

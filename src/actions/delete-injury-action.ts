@@ -31,6 +31,7 @@ export async function deleteInjuryAction(injuryId: string, playerId: string) {
 
   revalidatePath("/");
   revalidatePath("/injuries");
+  revalidatePath("/team/readiness");
   revalidatePath("/availability");
   revalidatePath("/rtp");
   revalidatePath("/exams/upcoming");

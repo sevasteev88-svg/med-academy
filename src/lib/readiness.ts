@@ -17,6 +17,21 @@ export type ReadinessColor = "green" | "yellow" | "red" | "gray";
 
 export type ManualReadinessColor = "green" | "yellow" | "red";
 
+export type ReadinessMedicalCaseKind = "injury" | "illness";
+
+export interface ReadinessMedicalCase {
+  id: string;
+  kind: ReadinessMedicalCaseKind;
+  status: "active" | "rehabilitation" | "closed";
+  dateOfInjury: string;
+  actualReturnDate: string | null;
+  expectedReturnDate: string | null;
+  location: string;
+  side: string;
+  injuryType: string;
+  osiicsCode: string | null;
+}
+
 export interface ReadinessOverride {
   status: ManualReadinessColor;
   reason: string;
@@ -123,6 +138,9 @@ export interface PlayerReadinessResult {
   monotonyDays: number;
   monotonyPrompt?: string | null;
 
+  // Активні або нещодавно закриті травми / лікарняні гравця
+  medicalCases?: ReadinessMedicalCase[];
+
   // Ручна корекція світлофора лікарем (вихідний розрахунок збережено в originalStatus)
   manualOverride?: {
     status: ManualReadinessColor;
@@ -204,6 +222,7 @@ export interface CalculateReadinessOptions {
   };
   wearablesReport?: WearableBaselineReport | null;
   manualOverride?: ReadinessOverride | null;
+  medicalCases?: ReadinessMedicalCase[];
 }
 
 /**
@@ -359,6 +378,7 @@ function evaluateBasePlayerReadiness(
     hasMonotony: false,
     monotonyDays: 0,
     monotonyPrompt: null,
+    medicalCases: options.medicalCases ?? [],
     doctorDetails: null,
   };
 
@@ -824,6 +844,7 @@ export function sanitizeReadinessForCoach(
     hasMonotony: false,
     monotonyDays: 0,
     monotonyPrompt: null,
+    medicalCases: result.medicalCases ?? [],
     manualOverride: result.manualOverride
       ? {
           ...result.manualOverride,
@@ -851,4 +872,140 @@ export function sanitizeReadinessForCoach(
         : null,
     })),
   };
+}
+
+/**
+ * Класифікує випадок із таблиці injuries як захворювання/ГРВІ ("illness") або травму ("injury").
+ */
+export function classifyMedicalCaseKind(row: {
+  osiics_code?: string | null;
+  injury_type?: string | null;
+  location?: string | null;
+}): ReadinessMedicalCaseKind {
+  const code = (row.osiics_code || "").trim().toUpperCase();
+  if (code === "INFC") {
+    return "illness";
+  }
+  if (row.injury_type === "other" && row.location === "other") {
+    return "illness";
+  }
+  return "injury";
+}
+
+/**
+ * Пошук травми або захворювання, яке покриває вибраний день у світлофорі/модалці.
+ * Для поточного дня (isCurrentDay = true) закриті випадки ніколи не повертаються,
+ * щоб після закриття лікарняного/травми можна було одразу зафіксувати новий.
+ * Для архівних днів закриті випадки враховуються за інтервалом [dateOfInjury, actualReturnDate].
+ */
+export function findCoveringMedicalCase(
+  cases: ReadinessMedicalCase[] | undefined,
+  kind: ReadinessMedicalCaseKind,
+  targetDate: string,
+  isCurrentDay: boolean = false
+): ReadinessMedicalCase | null {
+  if (!cases || cases.length === 0) return null;
+
+  const sameKind = cases.filter((c) => c.kind === kind);
+  if (sameKind.length === 0) return null;
+
+  const openMatches = sameKind
+    .filter(
+      (c) =>
+        (c.status === "active" || c.status === "rehabilitation") &&
+        (isCurrentDay || c.dateOfInjury <= targetDate)
+    )
+    .sort((a, b) => b.dateOfInjury.localeCompare(a.dateOfInjury));
+
+  if (openMatches.length > 0) {
+    return openMatches[0];
+  }
+
+  if (isCurrentDay) {
+    return null;
+  }
+
+  const closedMatches = sameKind
+    .filter(
+      (c) =>
+        c.status === "closed" &&
+        c.dateOfInjury <= targetDate &&
+        Boolean(c.actualReturnDate) &&
+        targetDate <= (c.actualReturnDate as string)
+    )
+    .sort((a, b) => b.dateOfInjury.localeCompare(a.dateOfInjury));
+
+  return closedMatches.length > 0 ? closedMatches[0] : null;
+}
+
+function mapPainTokenToInjuryLocations(rawLower: string): string[] {
+  if (rawLower.includes("knee")) return ["knee"];
+  if (rawLower.includes("foot_ankle")) return ["foot", "ankle"];
+  if (rawLower.includes("achilles")) return ["ankle", "calf"];
+  if (rawLower.includes("ankle")) return ["ankle"];
+  if (rawLower.includes("foot")) return ["foot"];
+  if (
+    rawLower.includes("thigh") ||
+    rawLower.includes("hamstring") ||
+    rawLower.includes("quadriceps")
+  ) {
+    return ["thigh"];
+  }
+  if (rawLower.includes("calf") || rawLower.includes("shin")) return ["calf"];
+  if (rawLower.includes("groin") || rawLower.includes("adductor")) return ["groin"];
+  if (rawLower.includes("neck_shoulder")) return ["shoulder", "spine"];
+  if (
+    rawLower.includes("back") ||
+    rawLower.includes("lumbar") ||
+    rawLower.includes("spine") ||
+    rawLower.includes("neck")
+  ) {
+    return ["spine"];
+  }
+  if (rawLower.includes("shoulder")) return ["shoulder"];
+  if (rawLower.includes("elbow")) return ["elbow"];
+  if (rawLower.includes("wrist")) return ["wrist"];
+  if (rawLower.includes("head")) return ["head"];
+  return [];
+}
+
+/**
+ * Перевіряє, чи вказав гравець в анкеті біль у іншій анатомічній зоні або з іншого боку,
+ * ніж поточна відкрита травма (щоб лікар не пропустив друге ушкодження під час реабілітації).
+ */
+export function hasPainLocationMismatch(
+  painLocations: string[] | null | undefined,
+  activeCase: ReadinessMedicalCase | null | undefined
+): boolean {
+  if (
+    !painLocations ||
+    painLocations.length === 0 ||
+    !activeCase ||
+    activeCase.kind !== "injury" ||
+    !activeCase.location ||
+    activeCase.location === "other"
+  ) {
+    return false;
+  }
+
+  for (const raw of painLocations) {
+    const rawLower = (raw || "").toLowerCase();
+    const mapped = mapPainTokenToInjuryLocations(rawLower);
+    if (mapped.length === 0) {
+      continue;
+    }
+
+    if (!mapped.includes(activeCase.location)) {
+      return true;
+    }
+
+    if (rawLower.includes("left") && activeCase.side === "right") {
+      return true;
+    }
+    if (rawLower.includes("right") && activeCase.side === "left") {
+      return true;
+    }
+  }
+
+  return false;
 }

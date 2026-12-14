@@ -29,13 +29,20 @@ import {
 import {
   evaluatePlayerReadiness,
   sanitizeReadinessForCoach,
+  calculatePhysicalComposite,
+  classifyMedicalCaseKind,
+  findCoveringMedicalCase,
   type PlayerReadinessResult,
   type ManualReadinessColor,
   type ReadinessOverride,
+  type ReadinessColor,
+  type ReadinessMedicalCase,
+  type ReadinessTrendPoint,
 } from "@/lib/readiness";
 import { isSubscriptionAccessGranted } from "@/lib/billing";
 import type { WellnessEntry, TeamComplianceStats } from "@/types/wellness";
 import { calculateWearableBaseline } from "@/lib/wearables-baseline";
+import { WEARABLES_DISCLAIMER_TEXT } from "@/lib/wearables-constants";
 import type { WearableEntry, WearableBaselineReport } from "@/types/wearables";
 import { logAudit } from "@/lib/audit";
 
@@ -552,6 +559,79 @@ function mergeRichWellnessFields(
   };
 }
 
+function mapSurveyRowToWellnessEntry(s: any, clubId: string): WellnessEntry {
+  let extra: any = {};
+  if (s.notes && typeof s.notes === "string" && s.notes.startsWith("{")) {
+    try {
+      extra = JSON.parse(s.notes);
+    } catch {}
+  }
+  return {
+    id: s.id,
+    club_id: s.club_id || clubId,
+    player_id: s.player_id,
+    date: s.date,
+    sleep_quality: s.sleep_quality,
+    fatigue: s.fatigue_level,
+    soreness: s.muscle_soreness,
+    stress: s.stress_level,
+    sleep_hours: extra.sleep_hours ?? null,
+    pain: Boolean(extra.pain),
+    pain_vas: extra.pain_vas ?? null,
+    pain_locations: extra.pain_locations || (s.soreness_location ? [s.soreness_location] : []),
+    pain_symptoms: extra.pain_symptoms || extra.painSymptoms || [],
+    pain_comment: extra.pain_comment || extra.painComment || null,
+    illness: Boolean(extra.illness),
+    body_temperature: extra.body_temperature ?? extra.temperature ?? null,
+    illness_symptoms: extra.illness_symptoms || extra.illnessSymptoms || [],
+    illness_comment: extra.illness_comment || extra.illnessComment || null,
+    comment: extra.comment || (s.notes?.startsWith("{") ? null : s.notes),
+    submitted_at: s.created_at,
+    source: extra.source || "player",
+    doctor_recommendation: extra.doctor_recommendation || extra.doctorRecommendation || null,
+  };
+}
+
+function mapInjuryRowToMedicalCase(row: any): ReadinessMedicalCase {
+  return {
+    id: row.id,
+    kind: classifyMedicalCaseKind(row),
+    status: row.status as "active" | "rehabilitation" | "closed",
+    dateOfInjury: row.date_of_injury,
+    actualReturnDate: row.actual_return_date || null,
+    expectedReturnDate: row.expected_return_date || null,
+    location: row.location || "other",
+    side: row.side || "bilateral",
+    injuryType: row.injury_type || "other",
+    osiicsCode: row.osiics_code || null,
+  };
+}
+
+function computeSimpleDayStatus(
+  entry: WellnessEntry,
+  thresholds: ReadinessThresholds
+): { compositeScore: number; status: ReadinessColor } {
+  const compositeScore = calculatePhysicalComposite(entry);
+  const minScore = Math.min(entry.sleep_quality, entry.fatigue, entry.soreness);
+  let status: ReadinessColor = "green";
+
+  if (
+    entry.illness ||
+    (entry.pain && (entry.pain_vas ?? 0) >= thresholds.painVasRedThreshold) ||
+    compositeScore <= 6 ||
+    minScore <= thresholds.singleScoreRedThreshold
+  ) {
+    status = "red";
+  } else if (
+    (entry.pain && (entry.pain_vas ?? 0) >= thresholds.painVasYellowThreshold) ||
+    compositeScore <= 9
+  ) {
+    status = "yellow";
+  }
+
+  return { compositeScore, status };
+}
+
 /**
  * Отримує статус готовності команди для екрана тренера (8.4)
  */
@@ -743,8 +823,8 @@ export async function getTeamReadinessAction(params?: {
   const minDateStr = past28DateObj.toISOString().split("T")[0];
   const nowIso = new Date().toISOString();
 
-  // 4. Паралельно завантажуємо пристрої, анкети, носимі, підписки та статуси згод (без N+1)
-  const [devicesData, weData, wsData, wEntries, subsData, consentStatusMap] = await Promise.all([
+  // 4. Паралельно завантажуємо пристрої, анкети, носимі, підписки, статуси згод та травми (без N+1)
+  const [devicesData, weData, wsData, wEntries, subsData, consentStatusMap, injuriesData] = await Promise.all([
     (async () => {
       try {
         const { data } = await supabase
@@ -819,6 +899,22 @@ export async function getTeamReadinessAction(params?: {
       scope: "data_processing",
       playerDobMap: dobMap,
     }),
+    (async () => {
+      try {
+        const { data } = await supabase
+          .from("injuries")
+          .select(
+            "id, player_id, status, date_of_injury, actual_return_date, expected_return_date, location, side, injury_type, osiics_code"
+          )
+          .eq("club_id", clubId)
+          .in("player_id", playerIds)
+          .or(`status.in.(active,rehabilitation),actual_return_date.gte.${minDateStr}`)
+          .order("date_of_injury", { ascending: false });
+        return data ?? [];
+      } catch {
+        return [] as any[];
+      }
+    })(),
   ]);
 
   const activeDevicePlayerIds = new Set<string>(
@@ -833,34 +929,7 @@ export async function getTeamReadinessAction(params?: {
 
   for (const s of wsData) {
     const key = `${s.player_id}_${s.date}`;
-    let extra: any = {};
-    if (s.notes && typeof s.notes === "string" && s.notes.startsWith("{")) {
-      try { extra = JSON.parse(s.notes); } catch {}
-    }
-    const surveyEntry: WellnessEntry = {
-      id: s.id,
-      club_id: s.club_id || clubId,
-      player_id: s.player_id,
-      date: s.date,
-      sleep_quality: s.sleep_quality,
-      fatigue: s.fatigue_level,
-      soreness: s.muscle_soreness,
-      stress: s.stress_level,
-      sleep_hours: extra.sleep_hours ?? null,
-      pain: Boolean(extra.pain),
-      pain_vas: extra.pain_vas ?? null,
-      pain_locations: extra.pain_locations || (s.soreness_location ? [s.soreness_location] : []),
-      pain_symptoms: extra.pain_symptoms || extra.painSymptoms || [],
-      pain_comment: extra.pain_comment || extra.painComment || null,
-      illness: Boolean(extra.illness),
-      body_temperature: extra.body_temperature ?? extra.temperature ?? null,
-      illness_symptoms: extra.illness_symptoms || extra.illnessSymptoms || [],
-      illness_comment: extra.illness_comment || extra.illnessComment || null,
-      comment: extra.comment || (s.notes?.startsWith("{") ? null : s.notes),
-      submitted_at: s.created_at,
-      source: extra.source || "player",
-      doctor_recommendation: extra.doctor_recommendation || extra.doctorRecommendation || null,
-    };
+    const surveyEntry = mapSurveyRowToWellnessEntry(s, clubId);
 
     const existing = entriesByKey.get(key);
     entriesByKey.set(
@@ -909,6 +978,15 @@ export async function getTeamReadinessAction(params?: {
       list.push(w as WearableEntry);
       wearablesByPlayer.set(w.player_id, list);
     }
+  }
+
+  // Групуємо травми / лікарняні по player_id
+  const medicalCasesByPlayer = new Map<string, ReadinessMedicalCase[]>();
+  for (const row of injuriesData) {
+    const mc = mapInjuryRowToMedicalCase(row);
+    const list = medicalCasesByPlayer.get(row.player_id) || [];
+    list.push(mc);
+    medicalCasesByPlayer.set(row.player_id, list);
   }
 
   // Мапа B2B2C підписок гравців
@@ -973,6 +1051,7 @@ export async function getTeamReadinessAction(params?: {
       },
       wearablesReport: pWearablesReport,
       manualOverride: clubOverrides[`${p.id}_${today}`] || null,
+      medicalCases: medicalCasesByPlayer.get(p.id) || [],
     });
 
     if (isCoachUser) {
@@ -1014,4 +1093,388 @@ export async function getTeamReadinessAction(params?: {
     config,
     teamCompliance,
   };
+}
+
+/**
+ * Завантажує деталі анкети, активні/архівні травми та біометрію гравця за довільну архівну дату (>7 днів).
+ */
+export async function getPlayerReadinessDayAction(input: {
+  playerId: string;
+  date: string;
+}): Promise<{
+  success: boolean;
+  point?: ReadinessTrendPoint;
+  medicalCases?: ReadinessMedicalCase[];
+  wearables?: NonNullable<PlayerReadinessResult["doctorDetails"]>["wearables"] | null;
+  error?: string;
+}> {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(input.date || "")) {
+    return { success: false, error: "Некоректний формат дати (очікується YYYY-MM-DD)" };
+  }
+
+  const authRes = await assertAuth();
+  if ("error" in authRes) {
+    return { success: false, error: authRes.error };
+  }
+
+  const { user } = authRes;
+  const access = await assertPlayerAccess(user, input.playerId, { allowCoach: true });
+  if ("error" in access) {
+    return { success: false, error: access.error };
+  }
+
+  const isCoachUser = isCoach(user.role);
+  const clubId = access.player.club_id || user.clubId || DEFAULT_CLUB_ID;
+  const supabase = createAdminClient();
+  const targetDate = input.date;
+
+  try {
+    const [weRes, wsRes, clubRes, injuriesRes, wearableRes] = await Promise.all([
+      (async () => {
+        try {
+          const { data } = await supabase
+            .from("wellness_entries")
+            .select("*")
+            .eq("player_id", input.playerId)
+            .eq("date", targetDate)
+            .maybeSingle();
+          return (data as WellnessEntry | null) ?? null;
+        } catch {
+          return null;
+        }
+      })(),
+      (async () => {
+        try {
+          const { data } = await supabase
+            .from("wellness_surveys")
+            .select("*")
+            .eq("player_id", input.playerId)
+            .eq("date", targetDate)
+            .maybeSingle();
+          return data ?? null;
+        } catch {
+          return null;
+        }
+      })(),
+      (async () => {
+        try {
+          const { data } = await supabase
+            .from("clubs")
+            .select("settings")
+            .eq("id", clubId)
+            .maybeSingle();
+          return data ?? null;
+        } catch {
+          return null;
+        }
+      })(),
+      (async () => {
+        try {
+          const { data } = await supabase
+            .from("injuries")
+            .select(
+              "id, player_id, status, date_of_injury, actual_return_date, expected_return_date, location, side, injury_type, osiics_code"
+            )
+            .eq("club_id", clubId)
+            .eq("player_id", input.playerId)
+            .or(`status.in.(active,rehabilitation),date_of_injury.lte.${targetDate}`)
+            .order("date_of_injury", { ascending: false });
+          return data ?? [];
+        } catch {
+          return [] as any[];
+        }
+      })(),
+      !isCoachUser
+        ? (async () => {
+            try {
+              const { data } = await supabase
+                .from("wearable_entries")
+                .select("*")
+                .eq("player_id", input.playerId)
+                .eq("date", targetDate)
+                .maybeSingle();
+              return (data as WearableEntry | null) ?? null;
+            } catch {
+              return null;
+            }
+          })()
+        : Promise.resolve(null),
+    ]);
+
+    const clubSettings = ((clubRes as any)?.settings || {}) as Record<string, any>;
+    const config = parseClubReadinessConfig(clubSettings);
+    const clubAcknowledgements: Record<string, any> = clubSettings.wellness_acknowledgements || {};
+    const storedEntry = clubSettings.wellness_entries_store?.[`${input.playerId}_${targetDate}`] as
+      | WellnessEntry
+      | undefined;
+
+    let mergedEntry: WellnessEntry | null = weRes;
+    if (wsRes) {
+      const surveyEntry = mapSurveyRowToWellnessEntry(wsRes, clubId);
+      mergedEntry = mergedEntry ? mergeRichWellnessFields(mergedEntry, surveyEntry) : surveyEntry;
+    }
+    if (storedEntry) {
+      mergedEntry = mergedEntry ? mergeRichWellnessFields(mergedEntry, storedEntry) : storedEntry;
+    }
+
+    const medicalCases = injuriesRes.map(mapInjuryRowToMedicalCase);
+    const clubAck = clubAcknowledgements[`${input.playerId}_${targetDate}`];
+
+    let point: ReadinessTrendPoint;
+    if (!mergedEntry) {
+      point = {
+        date: targetDate,
+        compositeScore: null,
+        status: "gray",
+        label: "Пропуск",
+        isAcknowledged: Boolean(clubAck),
+        reviewedByRole: clubAck?.reviewed_by_role || null,
+        reviewedAt: clubAck?.reviewed_at || null,
+        details: null,
+      };
+    } else {
+      const { compositeScore, status } = computeSimpleDayStatus(mergedEntry, config.thresholds);
+      const isAck = Boolean(mergedEntry.acknowledged || mergedEntry.reviewed_at || clubAck);
+      point = {
+        date: targetDate,
+        compositeScore,
+        status,
+        label: `${compositeScore}/15`,
+        isAcknowledged: isAck,
+        reviewedByRole: mergedEntry.reviewed_by_role || clubAck?.reviewed_by_role || null,
+        reviewedAt: mergedEntry.reviewed_at || clubAck?.reviewed_at || null,
+        details: {
+          pain: mergedEntry.pain,
+          painVas: mergedEntry.pain_vas,
+          painLocations: mergedEntry.pain_locations,
+          painSymptoms: mergedEntry.pain_symptoms || (mergedEntry as any).painSymptoms || [],
+          painComment: isCoachUser
+            ? null
+            : mergedEntry.pain_comment || (mergedEntry as any).painComment || null,
+          illness: mergedEntry.illness,
+          temperature: mergedEntry.body_temperature || (mergedEntry as any).temperature || null,
+          illnessSymptoms:
+            mergedEntry.illness_symptoms || (mergedEntry as any).illnessSymptoms || [],
+          illnessComment: isCoachUser
+            ? null
+            : mergedEntry.illness_comment || (mergedEntry as any).illnessComment || null,
+          stress: isCoachUser ? null : mergedEntry.stress,
+          comment: isCoachUser ? null : mergedEntry.comment,
+          sleepHours: mergedEntry.sleep_hours,
+          sleepQuality: mergedEntry.sleep_quality,
+          fatigue: mergedEntry.fatigue,
+          soreness: mergedEntry.soreness,
+          doctorRecommendation: isCoachUser
+            ? null
+            : mergedEntry.doctor_recommendation || (mergedEntry as any).doctorRecommendation || null,
+        },
+      };
+    }
+
+    const wearables =
+      !isCoachUser && wearableRes
+        ? {
+            deviceType: wearableRes.device_type,
+            hrvMetric: wearableRes.hrv_metric,
+            restingHrBpm: wearableRes.resting_hr_bpm,
+            hrvMs: wearableRes.hrv_ms,
+            sleepDurationMin: wearableRes.sleep_duration_min,
+            deviceScore: wearableRes.device_score,
+            deviceScoreName: wearableRes.device_score_name,
+            restingHrZScore: null,
+            hrvZScore: null,
+            baselineStatus: "archive",
+            disclaimer: WEARABLES_DISCLAIMER_TEXT,
+          }
+        : null;
+
+    return {
+      success: true,
+      point,
+      medicalCases,
+      wearables,
+    };
+  } catch (err: any) {
+    return { success: false, error: err?.message || "Помилка завантаження анкети за дату" };
+  }
+}
+
+/**
+ * Повертає зведення по днях обраного місяця для спливаючого календаря історії анкет гравця.
+ */
+export async function getPlayerWellnessCalendarMonthAction(input: {
+  playerId: string;
+  year: number;
+  month: number;
+}): Promise<{
+  success: boolean;
+  days?: Record<
+    string,
+    {
+      status: ReadinessColor;
+      hasPain: boolean;
+      hasIllness: boolean;
+      hasInjuryCase: boolean;
+      hasIllnessCase: boolean;
+    }
+  >;
+  error?: string;
+}> {
+  if (
+    !Number.isInteger(input.year) ||
+    input.year < 2020 ||
+    input.year > 2100 ||
+    !Number.isInteger(input.month) ||
+    input.month < 1 ||
+    input.month > 12
+  ) {
+    return { success: false, error: "Некоректний рік або місяць" };
+  }
+
+  const authRes = await assertAuth();
+  if ("error" in authRes) {
+    return { success: false, error: authRes.error };
+  }
+
+  const { user } = authRes;
+  const access = await assertPlayerAccess(user, input.playerId, { allowCoach: true });
+  if ("error" in access) {
+    return { success: false, error: access.error };
+  }
+
+  const clubId = access.player.club_id || user.clubId || DEFAULT_CLUB_ID;
+  const supabase = createAdminClient();
+
+  const mm = String(input.month).padStart(2, "0");
+  const daysInMonth = new Date(Date.UTC(input.year, input.month, 0)).getUTCDate();
+  const startDate = `${input.year}-${mm}-01`;
+  const endDate = `${input.year}-${mm}-${String(daysInMonth).padStart(2, "0")}`;
+
+  try {
+    const [weData, wsData, clubRow, injuriesData] = await Promise.all([
+      (async () => {
+        try {
+          const { data } = await supabase
+            .from("wellness_entries")
+            .select("*")
+            .eq("player_id", input.playerId)
+            .gte("date", startDate)
+            .lte("date", endDate);
+          return (data as WellnessEntry[]) ?? [];
+        } catch {
+          return [] as WellnessEntry[];
+        }
+      })(),
+      (async () => {
+        try {
+          const { data } = await supabase
+            .from("wellness_surveys")
+            .select("*")
+            .eq("player_id", input.playerId)
+            .gte("date", startDate)
+            .lte("date", endDate);
+          return data ?? [];
+        } catch {
+          return [] as any[];
+        }
+      })(),
+      (async () => {
+        try {
+          const { data } = await supabase
+            .from("clubs")
+            .select("settings")
+            .eq("id", clubId)
+            .maybeSingle();
+          return data ?? null;
+        } catch {
+          return null;
+        }
+      })(),
+      (async () => {
+        try {
+          const { data } = await supabase
+            .from("injuries")
+            .select(
+              "id, player_id, status, date_of_injury, actual_return_date, expected_return_date, location, side, injury_type, osiics_code"
+            )
+            .eq("club_id", clubId)
+            .eq("player_id", input.playerId)
+            .lte("date_of_injury", endDate)
+            .or(`status.in.(active,rehabilitation),actual_return_date.gte.${startDate}`);
+          return data ?? [];
+        } catch {
+          return [] as any[];
+        }
+      })(),
+    ]);
+
+    const clubSettings = ((clubRow as any)?.settings || {}) as Record<string, any>;
+    const config = parseClubReadinessConfig(clubSettings);
+    const storedWellnessMap: Record<string, any> = clubSettings.wellness_entries_store || {};
+
+    const entriesByDate = new Map<string, WellnessEntry>();
+    for (const entry of weData) {
+      entriesByDate.set(entry.date, entry);
+    }
+    for (const s of wsData) {
+      const surveyEntry = mapSurveyRowToWellnessEntry(s, clubId);
+      const existing = entriesByDate.get(s.date);
+      entriesByDate.set(
+        s.date,
+        existing ? mergeRichWellnessFields(existing, surveyEntry) : surveyEntry
+      );
+    }
+    for (const [, stored] of Object.entries(storedWellnessMap)) {
+      const entry = stored as WellnessEntry;
+      if (
+        entry?.player_id === input.playerId &&
+        entry.date >= startDate &&
+        entry.date <= endDate
+      ) {
+        const existing = entriesByDate.get(entry.date);
+        entriesByDate.set(
+          entry.date,
+          existing ? mergeRichWellnessFields(existing, entry) : entry
+        );
+      }
+    }
+
+    const medicalCases = injuriesData.map(mapInjuryRowToMedicalCase);
+    const days: Record<
+      string,
+      {
+        status: ReadinessColor;
+        hasPain: boolean;
+        hasIllness: boolean;
+        hasInjuryCase: boolean;
+        hasIllnessCase: boolean;
+      }
+    > = {};
+
+    for (let d = 1; d <= daysInMonth; d++) {
+      const dateStr = `${input.year}-${mm}-${String(d).padStart(2, "0")}`;
+      const entry = entriesByDate.get(dateStr);
+      const hasInjuryCase = Boolean(
+        findCoveringMedicalCase(medicalCases, "injury", dateStr, false)
+      );
+      const hasIllnessCase = Boolean(
+        findCoveringMedicalCase(medicalCases, "illness", dateStr, false)
+      );
+
+      if (entry || hasInjuryCase || hasIllnessCase) {
+        const computed = entry ? computeSimpleDayStatus(entry, config.thresholds) : null;
+        days[dateStr] = {
+          status: computed ? computed.status : "gray",
+          hasPain: Boolean(entry?.pain),
+          hasIllness: Boolean(entry?.illness),
+          hasInjuryCase,
+          hasIllnessCase,
+        };
+      }
+    }
+
+    return { success: true, days };
+  } catch (err: any) {
+    return { success: false, error: err?.message || "Помилка завантаження календаря" };
+  }
 }

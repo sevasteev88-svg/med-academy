@@ -91,6 +91,7 @@ export async function updateInjuryAction(_prev: UpdateInjuryState, formData: For
   });
 
   revalidatePath(`/injuries/${injuryId}`);
+  revalidatePath("/team/readiness");
   revalidatePath("/");
   revalidatePath("/players");
   redirect(`/injuries/${injuryId}`);

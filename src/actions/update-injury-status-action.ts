@@ -49,6 +49,7 @@ export async function updateInjuryStatusAction(
   if (error) return { error: error.message };
 
   revalidatePath(`/injuries/${injuryId}`);
+  revalidatePath("/team/readiness");
   revalidatePath("/");
   revalidatePath("/players");
   return { success: true };

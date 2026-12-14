@@ -8,8 +8,10 @@ import {
   type ReadinessColor,
   type PhysicalFlagCategory,
   type ReadinessOverride,
+  type ReadinessMedicalCase,
   applyReadinessOverride,
 } from "@/lib/readiness";
+import { formatLocation } from "@/lib/dictionaries";
 import {
   READINESS_DISCLAIMER_TEXT,
   type ClubReadinessConfig,
@@ -26,6 +28,18 @@ function formatUtcDate(d: Date): string {
   const month = String(d.getUTCMonth() + 1).padStart(2, "0");
   const day = String(d.getUTCDate()).padStart(2, "0");
   return `${year}-${month}-${day}`;
+}
+
+function formatShortDayMonth(dateStr?: string | null): string {
+  if (!dateStr) return "";
+  const parts = dateStr.split("-");
+  return parts.length === 3 ? `${parts[2]}.${parts[1]}` : dateStr;
+}
+
+function getOpenMedicalCases(player: PlayerReadinessResult): ReadinessMedicalCase[] {
+  return (player.medicalCases ?? []).filter(
+    (c) => c.status === "active" || c.status === "rehabilitation"
+  );
 }
 
 interface Props {
@@ -52,7 +66,7 @@ export default function CoachReadinessClient({
   const router = useRouter();
   const [players, setPlayers] = useState<PlayerReadinessResult[]>(initialPlayers);
   const [selectedTeamId, setSelectedTeamId] = useState(currentTeamId);
-  const [filterStatus, setFilterStatus] = useState<"all" | "attention" | "green" | "gray">("all");
+  const [filterStatus, setFilterStatus] = useState<"all" | "attention" | "green" | "gray" | "medical">("all");
   const [searchQuery, setSearchQuery] = useState("");
   const [pendingPlayerId, setPendingPlayerId] = useState<string | null>(null);
   const [selectedDoctorPlayer, setSelectedDoctorPlayer] = useState<PlayerReadinessResult | null>(null);
@@ -193,6 +207,9 @@ export default function CoachReadinessClient({
     if (filterStatus === "gray") {
       return p.status === "gray";
     }
+    if (filterStatus === "medical") {
+      return getOpenMedicalCases(p).length > 0;
+    }
     return true;
   });
 
@@ -203,6 +220,13 @@ export default function CoachReadinessClient({
   const redCount = players.filter((p) => p.status === "red").length;
   const grayCount = players.filter((p) => p.status === "gray").length;
   const notFilledCount = players.filter((p) => p.grayReason === "no_entry_today").length;
+  const medicalPlayersCount = players.filter((p) => getOpenMedicalCases(p).length > 0).length;
+  const openInjuriesPlayersCount = players.filter((p) =>
+    getOpenMedicalCases(p).some((c) => c.kind === "injury")
+  ).length;
+  const openIllnessesPlayersCount = players.filter((p) =>
+    getOpenMedicalCases(p).some((c) => c.kind === "illness")
+  ).length;
 
   const attentionCount = yellowCount + redCount;
 
@@ -402,7 +426,7 @@ export default function CoachReadinessClient({
       </div>
 
       {/* 3. КАРТКИ ЗВЕДЕНОЇ СТАТИСТИКИ ТА ТАБИ ФІЛЬТРАЦІЇ */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
         {/* Всі */}
         <button
           onClick={() => setFilterStatus("all")}
@@ -471,6 +495,27 @@ export default function CoachReadinessClient({
           </div>
           <div className="text-2xl font-black text-slate-300 mt-1">{grayCount}</div>
           <div className="text-[11px] text-slate-500 mt-0.5">Немає повної норми</div>
+        </button>
+
+        {/* Лазарет / Реабілітація */}
+        <button
+          onClick={() => setFilterStatus("medical")}
+          className={`p-3.5 rounded-2xl border text-left transition-all col-span-2 sm:col-span-1 ${
+            filterStatus === "medical"
+              ? "bg-indigo-950/50 border-indigo-400 shadow-[0_0_15px_rgba(129,140,248,0.25)]"
+              : "bg-slate-900/60 border-slate-800 hover:border-indigo-500/40"
+          }`}
+        >
+          <div className="flex items-center gap-1.5 text-xs text-indigo-300 font-medium">
+            <span>🏥</span>
+            <span>Лазарет / Реабілітація</span>
+          </div>
+          <div className="text-2xl font-black text-indigo-200 mt-1">{medicalPlayersCount}</div>
+          <div className="text-[11px] text-indigo-300/70 mt-0.5">
+            {medicalPlayersCount > 0
+              ? `🩹 ${openInjuriesPlayersCount} травм · 🤒 ${openIllnessesPlayersCount} ГРВІ`
+              : "Усі в строю"}
+          </div>
         </button>
       </div>
 
@@ -639,6 +684,7 @@ export default function CoachReadinessClient({
         <DoctorPlayerReadinessModal
           player={selectedDoctorPlayer}
           initialDate={selectedDoctorDate}
+          todayDate={todayStr}
           userRole={userRole}
           onClose={() => {
             setSelectedDoctorPlayer(null);
@@ -819,6 +865,40 @@ function PlayerReadinessCard({
               <span className="text-xs text-slate-400 font-medium">
                 {player.actionPrompt}
               </span>
+
+              {getOpenMedicalCases(player).map((c) => {
+                const since = formatShortDayMonth(c.dateOfInjury);
+                if (c.kind === "illness") {
+                  return (
+                    <Link
+                      key={c.id}
+                      href={`/injuries/${c.id}`}
+                      className="text-[11px] px-2.5 py-0.5 rounded-full bg-amber-500/15 text-amber-200 border border-amber-500/40 hover:bg-amber-500/25 font-semibold inline-flex items-center gap-1 transition-colors"
+                    >
+                      <span>🤒</span>
+                      <span>Лікарняний / ГРВІ (з {since})</span>
+                    </Link>
+                  );
+                }
+                const isRehab = c.status === "rehabilitation";
+                return (
+                  <Link
+                    key={c.id}
+                    href={`/injuries/${c.id}`}
+                    className={`text-[11px] px-2.5 py-0.5 rounded-full border font-semibold inline-flex items-center gap-1 transition-colors ${
+                      isRehab
+                        ? "bg-indigo-500/15 text-indigo-200 border-indigo-400/40 hover:bg-indigo-500/25"
+                        : "bg-violet-500/15 text-violet-200 border-violet-400/40 hover:bg-violet-500/25"
+                    }`}
+                  >
+                    <span>{isRehab ? "🏃" : "🩹"}</span>
+                    <span>
+                      {isRehab ? "На реабілітації" : "Травма зафіксована"} ·{" "}
+                      {formatLocation(c.location)} (з {since})
+                    </span>
+                  </Link>
+                );
+              })}
             </div>
           </div>
         </div>
