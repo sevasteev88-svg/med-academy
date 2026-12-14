@@ -938,16 +938,28 @@ export default function RehabExercisePlanBuilder({
                         </div>
                       )}
 
-                      {/* Title & Target */}
-                      <h4 className="text-sm font-bold text-white leading-snug">{ex.name}</h4>
-                      <p className="text-[11px] text-sky-400/90 font-medium mt-1">
-                        🎯 {ex.targetArea}
-                      </p>
+                      {/* Title & Target + Clickable Full-Text Area */}
+                      <button
+                        type="button"
+                        onClick={() => setPreviewExercise(ex)}
+                        className="w-full text-left group/cardopen focus:outline-none"
+                        title="Відкрити повну техніку виконання"
+                      >
+                        <h4 className="text-sm font-bold text-white leading-snug group-hover/cardopen:text-sky-300 transition-colors">
+                          {ex.name}
+                        </h4>
+                        <p className="text-[11px] text-sky-400/90 font-medium mt-1">
+                          🎯 {ex.targetArea}
+                        </p>
 
-                      {/* Technique & Guidance */}
-                      <p className="text-xs text-slate-300 leading-relaxed mt-2 line-clamp-3">
-                        {ex.technique}
-                      </p>
+                        {/* Technique & Guidance */}
+                        <p className="text-xs text-slate-300 leading-relaxed mt-2 line-clamp-3">
+                          {ex.technique}
+                        </p>
+                        <span className="inline-block mt-1 text-[11px] font-semibold text-sky-400 group-hover/cardopen:text-sky-300 transition-colors">
+                          Читати повністю ›
+                        </span>
+                      </button>
 
                       {/* Evidence Source */}
                       {ex.source && (
@@ -964,13 +976,13 @@ export default function RehabExercisePlanBuilder({
                       )}
                     </div>
 
-                    {/* Bottom Action Button */}
-                    <div className="mt-4 pt-3 border-t border-slate-800 flex items-center justify-between gap-2">
-                      <span className="text-xs font-mono text-slate-400 font-semibold truncate">
+                    {/* Bottom Dosage & Action Buttons */}
+                    <div className="mt-4 pt-3 border-t border-slate-800 space-y-2.5">
+                      <div className="text-xs font-mono text-slate-300 font-semibold leading-snug">
                         {ex.defaultSetsReps}
-                      </span>
+                      </div>
 
-                      <div className="flex items-center gap-1.5 shrink-0">
+                      <div className="flex items-center justify-between gap-2">
                         <button
                           type="button"
                           onClick={() => setPreviewExercise(ex)}

@@ -52,20 +52,20 @@ export const CORE_FOOTBALL_EXERCISES: ExerciseLibraryItem[] = [
     "precautions": "Не допускати прогину в попереку.",
     "source": "Aspetar Sports Medicine Clinical Practice Guideline",
     "exerciseType": "complex",
-    "targetAngle": "Ізометрія (10 сек)",
+    "targetAngle": "90° у коліні",
     "keyframes": [
       {
         "phase": 1,
-        "title": "М'яч між колінами",
-        "cue": "Коліна зігнуті під 90°, м'яч комфортно розташований між колінами.",
-        "img": "/exercises/adductor-squeeze-p1.svg"
+        "title": "Підйом таза в міст",
+        "cue": "П'яти на фітболі, корпус і стегна в прямій лінії.",
+        "img": "/exercises/hamstring-slider-curl-p1.svg"
       },
       {
         "phase": 2,
-        "title": "Активне стискання",
-        "cue": "Потужне ізометричне зведення колін всередину, утримання 10 сек.",
-        "img": "/exercises/adductor-squeeze-p2.svg",
-        "angle_badge": "Ізометрія 10с"
+        "title": "Підтягування фітболу",
+        "cue": "Згинаючи коліна, підтягуйте м'яч до сідниць, не опускаючи таз.",
+        "img": "/exercises/hamstring-slider-curl-p2.svg",
+        "angle_badge": "90° у коліні"
       }
     ]
   },
@@ -402,20 +402,20 @@ export const CORE_FOOTBALL_EXERCISES: ExerciseLibraryItem[] = [
     "equipment": "Степ-платформа 15-20 см",
     "source": "Petersen et al., Patellofemoral Pain Clinical Consensus",
     "exerciseType": "dynamic",
-    "targetAngle": "35° тилкове згинання",
+    "targetAngle": "Вісь коліно-стопа",
     "keyframes": [
       {
         "phase": 1,
-        "title": "Вихідний випад (90°)",
-        "cue": "Випад перед стіною, носок на відстані 10 см, коліно вертикально над гомілкостопом.",
-        "img": "/exercises/ankle-weightbearing-lunge-p1.svg"
+        "title": "Стійка на сходинці",
+        "cue": "Опорна нога на платформі 15–20 см, таз рівний.",
+        "img": "/exercises/quad-stepup-p1.svg"
       },
       {
         "phase": 2,
-        "title": "Мобільність гомілкостопу (35°)",
-        "cue": "Просування коліна вперед до стіни без відриву п'яти від підлоги (дорсифлексія 35°).",
-        "img": "/exercises/ankle-weightbearing-lunge-p2.svg",
-        "angle_badge": "35° мобільність"
+        "title": "Повільне опускання",
+        "cue": "Контрольоване згинання опорного коліна до торкання п'ятою підлоги без вальгусу.",
+        "img": "/exercises/quad-stepup-p2.svg",
+        "angle_badge": "Контроль осі"
       }
     ]
   },
@@ -938,20 +938,20 @@ export const CORE_FOOTBALL_EXERCISES: ExerciseLibraryItem[] = [
     "equipment": "Стіна або стійка",
     "source": "Bennell et al., Weight-Bearing Lunge Ankle Consensus",
     "exerciseType": "dynamic",
-    "targetAngle": "35° тилкове згинання",
+    "targetAngle": "Вісь коліно-стопа",
     "keyframes": [
       {
         "phase": 1,
-        "title": "Вихідний випад (90°)",
-        "cue": "Випад перед стіною, носок на відстані 10 см, коліно вертикально над гомілкостопом.",
-        "img": "/exercises/ankle-weightbearing-lunge-p1.svg"
+        "title": "Стійка на сходинці",
+        "cue": "Опорна нога на платформі 15–20 см, таз рівний.",
+        "img": "/exercises/quad-stepup-p1.svg"
       },
       {
         "phase": 2,
-        "title": "Мобільність гомілкостопу (35°)",
-        "cue": "Просування коліна вперед до стіни без відриву п'яти від підлоги (дорсифлексія 35°).",
-        "img": "/exercises/ankle-weightbearing-lunge-p2.svg",
-        "angle_badge": "35° мобільність"
+        "title": "Повільне опускання",
+        "cue": "Контрольоване згинання опорного коліна до торкання п'ятою підлоги без вальгусу.",
+        "img": "/exercises/quad-stepup-p2.svg",
+        "angle_badge": "Контроль осі"
       }
     ]
   },
@@ -1113,20 +1113,20 @@ export const CORE_FOOTBALL_EXERCISES: ExerciseLibraryItem[] = [
     "equipment": "Власна вага",
     "source": "Contreras et al., Gluteus Maximus Activation in Athletes",
     "exerciseType": "dynamic",
-    "targetAngle": "180° нейтраль тазу",
+    "targetAngle": "180° міст на 1 нозі",
     "keyframes": [
       {
         "phase": 1,
-        "title": "Вихідне лежачи (90°)",
-        "cue": "Лежачи на спині, коліна зігнуті під 90°, стопи на ширині тазу на підлозі.",
-        "img": "/exercises/core-glute-bridge-p1.svg"
+        "title": "Старт (1 нога)",
+        "cue": "Одна стопа на опорі, інша нога піднята. Таз нейтральний.",
+        "img": "/exercises/hamstring-single-bridge-p1.svg"
       },
       {
         "phase": 2,
-        "title": "Фіксація містка (180°)",
-        "cue": "Потужний підйом таза в пряму лінію з піковим стисканням сідниць у верхній точці (2-3 сек).",
-        "img": "/exercises/core-glute-bridge-p2.svg",
-        "angle_badge": "180° нейтраль"
+        "title": "Пік розгинання",
+        "cue": "Підйом таза в одну лінію з опорним стегном без перекосу таза.",
+        "img": "/exercises/hamstring-single-bridge-p2.svg",
+        "angle_badge": "180° лінія"
       }
     ]
   },
@@ -1191,20 +1191,20 @@ export const CORE_FOOTBALL_EXERCISES: ExerciseLibraryItem[] = [
     "equipment": "Штанга з м'яким валиком (вагу визначає лікар)",
     "source": "Contreras et al., Barbell Hip Thrust Biomechanics",
     "exerciseType": "strength",
-    "targetAngle": "180° нейтраль тазу",
+    "targetAngle": "180° розгинання таза",
     "keyframes": [
       {
         "phase": 1,
-        "title": "Вихідне лежачи (90°)",
-        "cue": "Лежачи на спині, коліна зігнуті під 90°, стопи на ширині тазу на підлозі.",
-        "img": "/exercises/core-glute-bridge-p1.svg"
+        "title": "Старт (лопатки на лаві)",
+        "cue": "Лопатки на краю лави, гомілки вертикальні, погляд вперед.",
+        "img": "/exercises/hamstring-hip-thrust-p1.svg"
       },
       {
         "phase": 2,
-        "title": "Фіксація містка (180°)",
-        "cue": "Потужний підйом таза в пряму лінію з піковим стисканням сідниць у верхній точці (2-3 сек).",
-        "img": "/exercises/core-glute-bridge-p2.svg",
-        "angle_badge": "180° нейтраль"
+        "title": "Повний розгин таза",
+        "cue": "Потужний підйом таза до горизонталі, фіксація сідниць 2 сек.",
+        "img": "/exercises/hamstring-hip-thrust-p2.svg",
+        "angle_badge": "180° горизонталь"
       }
     ]
   },
