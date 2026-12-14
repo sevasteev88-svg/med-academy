@@ -317,3 +317,18 @@ test("source wiring checks across portals, club settings, and server actions", (
   );
   assert.match(wellnessActions, /sendClubMedicalChatAlert/);
 });
+
+test("wellness Telegram alert translates pain and illness symptoms to Ukrainian", async () => {
+  const { PAIN_SYMPTOM_LABELS_UA, ILLNESS_SYMPTOM_LABELS_UA } = await import(
+    "../src/lib/coach-telegram-digest.ts"
+  );
+  assert.equal(PAIN_SYMPTOM_LABELS_UA.impact_contusion, "наслідок удару / стику");
+  assert.equal(ILLNESS_SYMPTOM_LABELS_UA.sore_throat, "біль у горлі");
+
+  const wellnessActions = fs.readFileSync(
+    path.join(process.cwd(), "src/actions/wellness-entry-actions.ts"),
+    "utf8"
+  );
+  assert.match(wellnessActions, /PAIN_SYMPTOM_LABELS_UA\[id\]/);
+  assert.match(wellnessActions, /ILLNESS_SYMPTOM_LABELS_UA\[id\]/);
+});

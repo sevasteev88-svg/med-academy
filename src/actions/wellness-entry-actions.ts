@@ -25,6 +25,10 @@ import {
   escapeTelegramHtml,
   sendClubMedicalChatAlert,
 } from "@/lib/medical-telegram";
+import {
+  ILLNESS_SYMPTOM_LABELS_UA,
+  PAIN_SYMPTOM_LABELS_UA,
+} from "@/lib/coach-telegram-digest";
 
 export interface SubmitWellnessEntryInput {
   playerId: string;
@@ -468,7 +472,9 @@ export async function submitWellnessEntryAction(input: SubmitWellnessEntryInput)
           painVasVal !== null ? `ВАШ ${painVasVal}/10` : "Так",
           locLabels.length > 0 ? locLabels.join(", ") : "",
           entryPayload.pain_symptoms?.length
-            ? `симптоми: ${entryPayload.pain_symptoms.join(", ")}`
+            ? `симптоми: ${entryPayload.pain_symptoms
+                .map((id) => PAIN_SYMPTOM_LABELS_UA[id] || id)
+                .join(", ")}`
             : "",
         ].filter(Boolean);
         lines.push(`🩹 <b>Біль:</b> ${escapeTelegramHtml(painParts.join(" · "))}`);
@@ -481,7 +487,9 @@ export async function submitWellnessEntryAction(input: SubmitWellnessEntryInput)
         const illParts = [
           entryPayload.body_temperature ? `t° ${entryPayload.body_temperature}°C` : "Так",
           entryPayload.illness_symptoms?.length
-            ? `симптоми: ${entryPayload.illness_symptoms.join(", ")}`
+            ? `симптоми: ${entryPayload.illness_symptoms
+                .map((id) => ILLNESS_SYMPTOM_LABELS_UA[id] || id)
+                .join(", ")}`
             : "",
         ].filter(Boolean);
         lines.push(`🤒 <b>Нездужання:</b> ${escapeTelegramHtml(illParts.join(" · "))}`);
