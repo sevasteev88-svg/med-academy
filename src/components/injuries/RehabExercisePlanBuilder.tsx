@@ -1,6 +1,7 @@
 "use client";
 
-import { useState, useTransition, useMemo } from "react";
+import { useState, useTransition, useMemo, useEffect } from "react";
+import { createPortal } from "react-dom";
 import type {
   ExerciseLibraryItem,
   ExerciseType,
@@ -111,6 +112,20 @@ export default function RehabExercisePlanBuilder({
   const [selectedExerciseType, setSelectedExerciseType] = useState<ExerciseType | "all">("all");
   const [searchQuery, setSearchQuery] = useState("");
   const [previewExercise, setPreviewExercise] = useState<ExerciseLibraryItem | null>(null);
+
+  useEffect(() => {
+    if (!previewExercise) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setPreviewExercise(null);
+    };
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [previewExercise]);
 
   // Builder Plan State
   const [planTitle, setPlanTitle] = useState(
@@ -996,117 +1011,120 @@ export default function RehabExercisePlanBuilder({
         </div>
       )}
 
-      {/* BIOMECHANICS PLAYER & TECHNIQUE PREVIEW MODAL */}
-      {previewExercise && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-sm animate-fadeIn"
-          onClick={() => setPreviewExercise(null)}
-        >
+      {/* BIOMECHANICS PLAYER & TECHNIQUE PREVIEW MODAL (Portal outside backdrop-blur container) */}
+      {previewExercise &&
+        typeof document !== "undefined" &&
+        createPortal(
           <div
-            className="w-full max-w-2xl max-h-[90vh] overflow-y-auto rounded-2xl bg-slate-900 border border-sky-500/30 shadow-2xl p-5 space-y-4"
-            onClick={(e) => e.stopPropagation()}
+            className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-sm animate-fadeIn"
+            onClick={() => setPreviewExercise(null)}
           >
-            <div className="flex items-start justify-between gap-3">
-              <div>
-                <h4 className="text-base sm:text-lg font-black text-white leading-snug">
-                  {previewExercise.name}
-                </h4>
-                {previewExercise.nameEn && (
-                  <p className="text-xs text-slate-400 mt-0.5">{previewExercise.nameEn}</p>
-                )}
-              </div>
-              <button
-                type="button"
-                onClick={() => setPreviewExercise(null)}
-                className="w-8 h-8 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 flex items-center justify-center text-sm font-bold shrink-0"
-                aria-label="Закрити"
-              >
-                ✕
-              </button>
-            </div>
-
-            {previewExercise.keyframes && previewExercise.keyframes.length > 0 && (
-              <BiomechanicsPlayer
-                key={previewExercise.id}
-                keyframes={previewExercise.keyframes}
-                targetAngle={previewExercise.targetAngle}
-                exerciseName={previewExercise.name}
-                autoPlay
-                videoUrl={previewExercise.videoUrl}
-              />
-            )}
-
-            <div className="space-y-3 text-xs">
-              <div className="p-3 rounded-xl bg-slate-950/70 border border-slate-800 space-y-1.5">
-                <div className="text-[11px] font-bold text-sky-400 uppercase tracking-wider">
-                  🎯 Цільова зона та дозування за замовчуванням
-                </div>
-                <p className="text-slate-200">{previewExercise.targetArea}</p>
-                <div className="flex flex-wrap gap-2 pt-1">
-                  <span className="px-2 py-0.5 rounded bg-sky-500/10 text-sky-300 font-mono font-semibold">
-                    {previewExercise.defaultSetsReps}
-                  </span>
-                  {previewExercise.equipment && (
-                    <span className="px-2 py-0.5 rounded bg-slate-800 text-slate-300">
-                      ⚙️ {previewExercise.equipment}
-                    </span>
+            <div
+              className="w-full max-w-2xl max-h-[90vh] overflow-y-auto rounded-2xl bg-slate-900 border border-sky-500/30 shadow-2xl p-5 space-y-4"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <h4 className="text-base sm:text-lg font-black text-white leading-snug">
+                    {previewExercise.name}
+                  </h4>
+                  {previewExercise.nameEn && (
+                    <p className="text-xs text-slate-400 mt-0.5">{previewExercise.nameEn}</p>
                   )}
                 </div>
+                <button
+                  type="button"
+                  onClick={() => setPreviewExercise(null)}
+                  className="w-8 h-8 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 flex items-center justify-center text-sm font-bold shrink-0"
+                  aria-label="Закрити"
+                >
+                  ✕
+                </button>
               </div>
 
-              <div className="p-3 rounded-xl bg-slate-950/70 border border-slate-800 space-y-1">
-                <div className="text-[11px] font-bold text-slate-300 uppercase tracking-wider">
-                  📋 Техніка виконання
-                </div>
-                <p className="text-slate-300 leading-relaxed">{previewExercise.technique}</p>
-              </div>
-
-              {previewExercise.precautions && (
-                <div className="p-3 rounded-xl bg-amber-950/30 border border-amber-500/30 space-y-1">
-                  <div className="text-[11px] font-bold text-amber-300 uppercase tracking-wider">
-                    ⚠️ На що звернути увагу
-                  </div>
-                  <p className="text-amber-100/90 leading-relaxed">{previewExercise.precautions}</p>
-                </div>
+              {previewExercise.keyframes && previewExercise.keyframes.length > 0 && (
+                <BiomechanicsPlayer
+                  key={previewExercise.id}
+                  keyframes={previewExercise.keyframes}
+                  targetAngle={previewExercise.targetAngle}
+                  exerciseName={previewExercise.name}
+                  autoPlay
+                  videoUrl={previewExercise.videoUrl}
+                />
               )}
 
-              {previewExercise.source && (
-                <div className="text-[11px] text-slate-400 font-mono">
-                  📖 Джерело: {previewExercise.source}
+              <div className="space-y-3 text-xs">
+                <div className="p-3 rounded-xl bg-slate-950/70 border border-slate-800 space-y-1.5">
+                  <div className="text-[11px] font-bold text-sky-400 uppercase tracking-wider">
+                    🎯 Цільова зона та дозування за замовчуванням
+                  </div>
+                  <p className="text-slate-200">{previewExercise.targetArea}</p>
+                  <div className="flex flex-wrap gap-2 pt-1">
+                    <span className="px-2 py-0.5 rounded bg-sky-500/10 text-sky-300 font-mono font-semibold">
+                      {previewExercise.defaultSetsReps}
+                    </span>
+                    {previewExercise.equipment && (
+                      <span className="px-2 py-0.5 rounded bg-slate-800 text-slate-300">
+                        ⚙️ {previewExercise.equipment}
+                      </span>
+                    )}
+                  </div>
+                </div>
+
+                <div className="p-3 rounded-xl bg-slate-950/70 border border-slate-800 space-y-1">
+                  <div className="text-[11px] font-bold text-slate-300 uppercase tracking-wider">
+                    📋 Техніка виконання
+                  </div>
+                  <p className="text-slate-300 leading-relaxed">{previewExercise.technique}</p>
+                </div>
+
+                {previewExercise.precautions && (
+                  <div className="p-3 rounded-xl bg-amber-950/30 border border-amber-500/30 space-y-1">
+                    <div className="text-[11px] font-bold text-amber-300 uppercase tracking-wider">
+                      ⚠️ На що звернути увагу
+                    </div>
+                    <p className="text-amber-100/90 leading-relaxed">{previewExercise.precautions}</p>
+                  </div>
+                )}
+
+                {previewExercise.source && (
+                  <div className="text-[11px] text-slate-400 font-mono">
+                    📖 Джерело: {previewExercise.source}
+                  </div>
+                )}
+              </div>
+
+              {isBuilderOpen && (
+                <div className="pt-2 border-t border-slate-800 flex items-center justify-end gap-2">
+                  {stagedExercises.some((item) => item.exerciseId === previewExercise.id) ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        handleRemoveExercise(previewExercise.id);
+                        setPreviewExercise(null);
+                      }}
+                      className="px-4 py-2 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 text-rose-300 border border-rose-500/30 text-xs font-bold"
+                    >
+                      ✕ Прибрати з плану
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        handleAddExerciseToPlan(previewExercise);
+                        setPreviewExercise(null);
+                      }}
+                      className="px-4 py-2 rounded-xl bg-sky-500 hover:bg-sky-400 text-white text-xs font-bold shadow-lg shadow-sky-500/20"
+                    >
+                      ➕ Додати в план
+                    </button>
+                  )}
                 </div>
               )}
             </div>
-
-            {isBuilderOpen && (
-              <div className="pt-2 border-t border-slate-800 flex items-center justify-end gap-2">
-                {stagedExercises.some((item) => item.exerciseId === previewExercise.id) ? (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      handleRemoveExercise(previewExercise.id);
-                      setPreviewExercise(null);
-                    }}
-                    className="px-4 py-2 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 text-rose-300 border border-rose-500/30 text-xs font-bold"
-                  >
-                    ✕ Прибрати з плану
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      handleAddExerciseToPlan(previewExercise);
-                      setPreviewExercise(null);
-                    }}
-                    className="px-4 py-2 rounded-xl bg-sky-500 hover:bg-sky-400 text-white text-xs font-bold shadow-lg shadow-sky-500/20"
-                  >
-                    ➕ Додати в план
-                  </button>
-                )}
-              </div>
-            )}
-          </div>
-        </div>
-      )}
+          </div>,
+          document.body
+        )}
     </div>
   );
 }
