@@ -16,6 +16,7 @@ import type {
   InjurySeverity,
   InjurySide,
   InjuryType,
+  MedicalCaseCategory,
 } from "@/types/database";
 import { Zap, Stethoscope, Clock, Shield, AlertTriangle, WifiOff } from "lucide-react";
 import {
@@ -39,6 +40,7 @@ export type InjuryFormInitialValues = {
   occurrence?: InjuryOccurrence;
   osiicsCode?: string;
   isIllness?: boolean;
+  caseCategory?: MedicalCaseCategory;
 };
 
 type Props = {
@@ -220,19 +222,25 @@ export default function InjuryForm({
   const router = useRouter();
   const isCoach = userRole === "coach";
 
+  // Категорія медичного випадку: спортивна травма vs захворювання / ГРВІ
+  const [caseCategory, setCaseCategory] = useState<MedicalCaseCategory>(
+    initialValues?.caseCategory || (initialValues?.isIllness ? "illness" : "injury")
+  );
+  const isIllnessMode = caseCategory === "illness";
+
   // Режим форми: експрес-звіт тренера чи повний медичний протокол лікаря
   const [formMode, setFormMode] = useState<"coach_quick" | "full_medical">(
     isCoach ? "coach_quick" : "full_medical"
   );
 
   const [injuryType, setInjuryType] = useState<InjuryType>(
-    initialValues?.injuryType || (initialValues?.isIllness ? "other" : "muscular")
+    initialValues?.injuryType || (isIllnessMode ? "other" : "muscular")
   );
   const [location, setLocation] = useState<InjuryLocation | "">(
-    initialValues?.location || (initialValues?.isIllness ? "other" : "")
+    initialValues?.location || (isIllnessMode ? "other" : "")
   );
   const [side, setSide] = useState<InjurySide>(
-    initialValues?.side || (initialValues?.isIllness ? "bilateral" : "left")
+    initialValues?.side || (isIllnessMode ? "bilateral" : "left")
   );
   const [severity, setSeverity] = useState<InjurySeverity>(
     initialValues?.severity || "moderate"
@@ -243,14 +251,16 @@ export default function InjuryForm({
   const [vasScore, setVasScore] = useState<number>(
     initialValues?.vasScore !== undefined
       ? initialValues.vasScore
-      : initialValues?.isIllness
+      : isIllnessMode
       ? 0
       : 5
   );
   const [dateOfInjury, setDateOfInjury] = useState(
     initialValues?.dateOfInjury || new Date().toISOString().split("T")[0]
   );
-  const [activityType, setActivityType] = useState<"training" | "match" | "other">("training");
+  const [activityType, setActivityType] = useState<"training" | "match" | "other">(
+    isIllnessMode ? "other" : "training"
+  );
   const [expectedReturnDate, setExpectedReturnDate] = useState<string>("");
   const [description, setDescription] = useState(initialValues?.description || "");
 
@@ -263,13 +273,13 @@ export default function InjuryForm({
 
   // Стандарти OSIICS та UEFA
   const [onset, setOnset] = useState<InjuryOnset>(
-    initialValues?.onset || (initialValues?.isIllness ? "gradual" : "acute")
+    initialValues?.onset || (isIllnessMode ? "gradual" : "acute")
   );
   const [occurrence, setOccurrence] = useState<InjuryOccurrence>(
     initialValues?.occurrence || "new"
   );
   const [osiicsCode, setOsiicsCode] = useState<string>(
-    initialValues?.osiicsCode || (initialValues?.isIllness ? "INFC" : "")
+    initialValues?.osiicsCode || (isIllnessMode ? "INFC" : "")
   );
   const [previousInjuryId, setPreviousInjuryId] = useState<string>("");
   const [pastInjuries, setPastInjuries] = useState<PastInjurySummary[]>([]);
@@ -294,8 +304,34 @@ export default function InjuryForm({
     }
   }, [playerId, occurrence, previousInjuryId]);
 
+  // Перемикання категорії: Травма vs Захворювання / ГРВІ
+  const handleCategoryChange = (nextCategory: MedicalCaseCategory) => {
+    setCaseCategory(nextCategory);
+    setError(null);
+    if (nextCategory === "illness") {
+      setInjuryType("other");
+      setLocation("other");
+      setSide("bilateral");
+      setMechanism("non_contact");
+      setActivityType("other");
+      setOnset("gradual");
+      setOccurrence("new");
+      setOsiicsCode("INFC");
+      setVasScore(0);
+    } else {
+      if (injuryType === "other") setInjuryType("muscular");
+      if (location === "other") setLocation("");
+      if (side === "bilateral") setSide("left");
+      if (activityType === "other") setActivityType("training");
+      if (osiicsCode.trim().toUpperCase() === "INFC") setOsiicsCode("");
+      if (onset === "gradual") setOnset("acute");
+      if (vasScore === 0) setVasScore(5);
+    }
+  };
+
   // Застосування швидкого пресету
   const applyPreset = (preset: FootballInjuryPreset) => {
+    setCaseCategory("injury");
     setInjuryType(preset.type);
     setLocation(preset.location);
     setSide(preset.side);
@@ -320,18 +356,19 @@ export default function InjuryForm({
 
   const handleSubmit = async () => {
     if (loading) return;
-    if (!location) {
+    const effectiveLocation: InjuryLocation = isIllnessMode ? "other" : (location as InjuryLocation);
+    if (!isIllnessMode && !location) {
       setError("Оберіть локалізацію травми");
       return;
     }
 
     if (new Date(dateOfInjury) > new Date()) {
-      setError("Дата травми не може бути в майбутньому");
+      setError(isIllnessMode ? "Дата початку захворювання не може бути в майбутньому" : "Дата травми не може бути в майбутньому");
       return;
     }
 
     if (expectedReturnDate && new Date(expectedReturnDate) < new Date(dateOfInjury)) {
-      setError("Очікувана дата повернення не може бути раніше дати отримання травми");
+      setError("Очікувана дата повернення не може бути раніше дати початку випадку");
       return;
     }
 
@@ -340,28 +377,30 @@ export default function InjuryForm({
     setLoading(true);
 
     try {
-      // Формуємо додатковий контекст UEFA для опису
+      // Формуємо додатковий контекст UEFA для опису (тільки для спортивних травм)
       const metaTags: string[] = [];
-      if (timingPhase) metaTags.push(`Час: ${timingPhase}`);
-      if (pitchSurface) {
-        const surfaceName =
-          pitchSurface === "natural"
-            ? "Газон (натуральний)"
-            : pitchSurface === "artificial"
-            ? "Штучна трава 3G/4G"
-            : pitchSurface === "hybrid"
-            ? "Гібрид"
-            : "Манеж";
-        metaTags.push(`Покриття: ${surfaceName}`);
-      }
-      if (removalFromPlay) {
-        const removalName =
-          removalFromPlay === "immediate"
-            ? "Негайне зняття з гри"
-            : removalFromPlay === "halftime"
-            ? "Дограв до заміни/перерви"
-            : "Дограв до кінця";
-        metaTags.push(`Зняття: ${removalName}`);
+      if (!isIllnessMode) {
+        if (timingPhase) metaTags.push(`Час: ${timingPhase}`);
+        if (pitchSurface) {
+          const surfaceName =
+            pitchSurface === "natural"
+              ? "Газон (натуральний)"
+              : pitchSurface === "artificial"
+              ? "Штучна трава 3G/4G"
+              : pitchSurface === "hybrid"
+              ? "Гібрид"
+              : "Манеж";
+          metaTags.push(`Покриття: ${surfaceName}`);
+        }
+        if (removalFromPlay) {
+          const removalName =
+            removalFromPlay === "immediate"
+              ? "Негайне зняття з гри"
+              : removalFromPlay === "halftime"
+              ? "Дограв до заміни/перерви"
+              : "Дограв до кінця";
+          metaTags.push(`Зняття: ${removalName}`);
+        }
       }
 
       let combinedDescription = description.trim();
@@ -372,6 +411,14 @@ export default function InjuryForm({
           : metaPrefix;
       }
 
+      const effectiveActivityType = isIllnessMode ? "other" : activityType;
+      const effectiveInjuryType: InjuryType = isIllnessMode ? "other" : injuryType;
+      const effectiveSide: InjurySide = isIllnessMode ? "bilateral" : side;
+      const effectiveMechanism: InjuryMechanism = isIllnessMode ? "non_contact" : mechanism;
+      const effectiveOnset: InjuryOnset = isIllnessMode ? "gradual" : onset;
+      const effectiveOccurrence: InjuryOccurrence = isIllnessMode ? "new" : occurrence;
+      const effectiveOsiics = osiicsCode?.trim() || (isIllnessMode ? "INFC" : "");
+
       const saveToOfflineQueue = async () => {
         const offlineId = generateOfflineItemId();
         await enqueueOfflineItem({
@@ -381,21 +428,22 @@ export default function InjuryForm({
           plain_payload: {
             id: offlineId,
             player_id: playerId,
-            injury_type: injuryType,
-            location: location as InjuryLocation,
-            side,
+            case_category: caseCategory,
+            injury_type: effectiveInjuryType,
+            location: effectiveLocation,
+            side: effectiveSide,
             severity,
-            mechanism,
+            mechanism: effectiveMechanism,
             date_of_injury: dateOfInjury,
             expected_return_date: expectedReturnDate || null,
             vas_score: vasScore ?? null,
-            activity_type: activityType || "training",
+            activity_type: effectiveActivityType,
             description: combinedDescription || null,
-            osiics_code: osiicsCode?.trim() || null,
-            onset: onset || "acute",
-            occurrence: occurrence || "new",
+            osiics_code: effectiveOsiics || null,
+            onset: effectiveOnset,
+            occurrence: effectiveOccurrence,
             previous_injury_id:
-              occurrence === "recurrence" || occurrence === "exacerbation"
+              !isIllnessMode && (effectiveOccurrence === "recurrence" || effectiveOccurrence === "exacerbation")
                 ? previousInjuryId || null
                 : null,
             status: "active",
@@ -412,21 +460,22 @@ export default function InjuryForm({
 
       const result = await createInjury({
         playerId,
-        injuryType,
-        location: location as InjuryLocation,
-        side,
+        caseCategory,
+        injuryType: effectiveInjuryType,
+        location: effectiveLocation,
+        side: effectiveSide,
         severity,
-        mechanism,
+        mechanism: effectiveMechanism,
         dateOfInjury,
         expectedReturnDate: expectedReturnDate || undefined,
         vasScore,
-        activityType,
+        activityType: effectiveActivityType,
         description: combinedDescription || undefined,
-        osiicsCode: formMode === "full_medical" ? osiicsCode || undefined : osiicsCode || undefined,
-        onset,
-        occurrence,
+        osiicsCode: effectiveOsiics || undefined,
+        onset: effectiveOnset,
+        occurrence: effectiveOccurrence,
         previousInjuryId:
-          occurrence === "recurrence" || occurrence === "exacerbation"
+          !isIllnessMode && (effectiveOccurrence === "recurrence" || effectiveOccurrence === "exacerbation")
             ? previousInjuryId || undefined
             : undefined,
       });
@@ -448,21 +497,22 @@ export default function InjuryForm({
             plain_payload: {
               id: offlineId,
               player_id: playerId,
-              injury_type: injuryType,
-              location: location as InjuryLocation,
-              side,
+              case_category: caseCategory,
+              injury_type: isIllnessMode ? "other" : injuryType,
+              location: isIllnessMode ? "other" : (location as InjuryLocation),
+              side: isIllnessMode ? "bilateral" : side,
               severity,
-              mechanism,
+              mechanism: isIllnessMode ? "non_contact" : mechanism,
               date_of_injury: dateOfInjury,
               expected_return_date: expectedReturnDate || null,
               vas_score: vasScore ?? null,
-              activity_type: activityType || "training",
+              activity_type: isIllnessMode ? "other" : activityType,
               description: description.trim() || null,
-              osiics_code: osiicsCode?.trim() || null,
-              onset: onset || "acute",
-              occurrence: occurrence || "new",
+              osiics_code: osiicsCode?.trim() || (isIllnessMode ? "INFC" : null),
+              onset: isIllnessMode ? "gradual" : onset || "acute",
+              occurrence: isIllnessMode ? "new" : occurrence || "new",
               previous_injury_id:
-                occurrence === "recurrence" || occurrence === "exacerbation"
+                !isIllnessMode && (occurrence === "recurrence" || occurrence === "exacerbation")
                   ? previousInjuryId || null
                   : null,
               status: "active",
@@ -483,6 +533,34 @@ export default function InjuryForm({
 
   return (
     <div className="space-y-6">
+      {/* Категорія випадку: Травма vs Захворювання / ГРВІ */}
+      <div className="grid grid-cols-2 gap-2.5 p-1.5 rounded-2xl bg-slate-900/80 border border-slate-800">
+        <button
+          type="button"
+          onClick={() => handleCategoryChange("injury")}
+          className={`py-2.5 px-4 rounded-xl text-xs sm:text-sm font-bold flex items-center justify-center gap-2 transition-all ${
+            !isIllnessMode
+              ? "bg-rose-500/20 text-rose-200 border border-rose-500/40 shadow-sm"
+              : "text-slate-400 hover:text-white border border-transparent"
+          }`}
+        >
+          <span>🩹</span>
+          <span>Травма (UEFA / спорт)</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => handleCategoryChange("illness")}
+          className={`py-2.5 px-4 rounded-xl text-xs sm:text-sm font-bold flex items-center justify-center gap-2 transition-all ${
+            isIllnessMode
+              ? "bg-cyan-500/20 text-cyan-200 border border-cyan-500/40 shadow-sm"
+              : "text-slate-400 hover:text-white border border-transparent"
+          }`}
+        >
+          <span>🤒</span>
+          <span>Захворювання / ГРВІ</span>
+        </button>
+      </div>
+
       {/* Інформація про гравця та режим форми */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 rounded-2xl bg-slate-900/60 border border-slate-800">
         <div>
@@ -491,56 +569,60 @@ export default function InjuryForm({
         </div>
 
         {/* Перемикач режиму форми */}
-        <div className="flex items-center gap-1.5 p-1 bg-slate-950 rounded-xl border border-slate-800 text-xs self-start sm:self-center">
-          <button
-            type="button"
-            onClick={() => setFormMode("coach_quick")}
-            className={`px-3 py-1.5 rounded-lg font-bold flex items-center gap-1.5 transition-all ${
-              formMode === "coach_quick"
-                ? "bg-amber-500/20 text-amber-300 border border-amber-500/40 shadow-sm"
-                : "text-gray-400 hover:text-white"
-            }`}
-          >
-            <Zap className="w-3.5 h-3.5" />
-            <span>Експрес-звіт (Тренер / Поле)</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setFormMode("full_medical")}
-            className={`px-3 py-1.5 rounded-lg font-bold flex items-center gap-1.5 transition-all ${
-              formMode === "full_medical"
-                ? "bg-sky-500/20 text-sky-300 border border-sky-500/40 shadow-sm"
-                : "text-gray-400 hover:text-white"
-            }`}
-          >
-            <Stethoscope className="w-3.5 h-3.5" />
-            <span>Повний протокол (UEFA / Лікар)</span>
-          </button>
-        </div>
+        {!isIllnessMode && (
+          <div className="flex items-center gap-1.5 p-1 bg-slate-950 rounded-xl border border-slate-800 text-xs self-start sm:self-center">
+            <button
+              type="button"
+              onClick={() => setFormMode("coach_quick")}
+              className={`px-3 py-1.5 rounded-lg font-bold flex items-center gap-1.5 transition-all ${
+                formMode === "coach_quick"
+                  ? "bg-amber-500/20 text-amber-300 border border-amber-500/40 shadow-sm"
+                  : "text-gray-400 hover:text-white"
+              }`}
+            >
+              <Zap className="w-3.5 h-3.5" />
+              <span>Експрес-звіт (Тренер / Поле)</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setFormMode("full_medical")}
+              className={`px-3 py-1.5 rounded-lg font-bold flex items-center gap-1.5 transition-all ${
+                formMode === "full_medical"
+                  ? "bg-sky-500/20 text-sky-300 border border-sky-500/40 shadow-sm"
+                  : "text-gray-400 hover:text-white"
+              }`}
+            >
+              <Stethoscope className="w-3.5 h-3.5" />
+              <span>Повний протокол (UEFA / Лікар)</span>
+            </button>
+          </div>
+        )}
       </div>
 
-      {/* Швидкі футбольні пресети в один клік */}
-      <div className="p-4 rounded-2xl bg-slate-900/40 border border-slate-800/80 space-y-2.5">
-        <div className="flex items-center justify-between">
-          <span className="text-xs uppercase tracking-wider font-bold text-gray-400 flex items-center gap-1.5">
-            <Zap className="w-3.5 h-3.5 text-amber-400" />
-            <span>Швидкі футбольні пресети (в один клік):</span>
-          </span>
-          <span className="text-[11px] text-gray-500">Автозаповнення полів форми</span>
+      {/* Швидкі футбольні пресети в один клік (лише для травм) */}
+      {!isIllnessMode && (
+        <div className="p-4 rounded-2xl bg-slate-900/40 border border-slate-800/80 space-y-2.5">
+          <div className="flex items-center justify-between">
+            <span className="text-xs uppercase tracking-wider font-bold text-gray-400 flex items-center gap-1.5">
+              <Zap className="w-3.5 h-3.5 text-amber-400" />
+              <span>Швидкі футбольні пресети (в один клік):</span>
+            </span>
+            <span className="text-[11px] text-gray-500">Автозаповнення полів форми</span>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {PRESETS.map((p) => (
+              <button
+                key={p.id}
+                type="button"
+                onClick={() => applyPreset(p)}
+                className="px-3 py-1.5 rounded-xl text-xs font-semibold bg-slate-950/80 border border-slate-700/60 hover:border-sky-500/60 text-slate-300 hover:text-white hover:bg-slate-800 transition-all flex items-center gap-1.5 active:scale-95 shadow-sm"
+              >
+                <span>{p.badge}</span>
+              </button>
+            ))}
+          </div>
         </div>
-        <div className="flex flex-wrap gap-2">
-          {PRESETS.map((p) => (
-            <button
-              key={p.id}
-              type="button"
-              onClick={() => applyPreset(p)}
-              className="px-3 py-1.5 rounded-xl text-xs font-semibold bg-slate-950/80 border border-slate-700/60 hover:border-sky-500/60 text-slate-300 hover:text-white hover:bg-slate-800 transition-all flex items-center gap-1.5 active:scale-95 shadow-sm"
-            >
-              <span>{p.badge}</span>
-            </button>
-          ))}
-        </div>
-      </div>
+      )}
 
       {initialValues && (
         <div className="p-3.5 rounded-xl bg-sky-950/40 border border-sky-500/30 text-xs text-sky-200 flex items-center justify-between gap-3 shadow-sm">
@@ -567,264 +649,305 @@ export default function InjuryForm({
           {/* Блок 1: Основна інформація */}
           <section className="bg-surface rounded-2xl border border-gray-800 p-5 space-y-4 shadow-lg">
             <h3 className="text-xs font-bold text-gray-400 uppercase tracking-wider flex items-center gap-1.5 border-b border-gray-800 pb-2">
-              <span>📋</span> Основна інформація
+              <span>{isIllnessMode ? "🤒" : "📋"}</span>{" "}
+              {isIllnessMode ? "Дані захворювання / лікарняного" : "Основна інформація"}
             </h3>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div>
-                <label className="block text-xs text-gray-400 mb-1">Тип травми *</label>
-                <select
-                  value={injuryType}
-                  onChange={(e) => setInjuryType(e.target.value as InjuryType)}
-                  className="w-full bg-gray-900 border border-gray-700 rounded-xl px-3 py-2.5 text-sm text-white focus:outline-none focus:border-brand-blue"
-                >
-                  {INJURY_TYPES.map((t) => (
-                    <option key={t.value} value={t.value}>
-                      {t.label}
-                    </option>
-                  ))}
-                </select>
+            {isIllnessMode ? (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs text-gray-400 mb-1">Дата початку захворювання *</label>
+                  <input
+                    type="date"
+                    value={dateOfInjury}
+                    max={new Date().toISOString().split("T")[0]}
+                    onChange={(e) => setDateOfInjury(e.target.value)}
+                    className="w-full bg-gray-900 border border-gray-700 rounded-xl px-3 py-2.5 text-sm text-white focus:outline-none focus:border-brand-blue"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs text-gray-400 mb-1">Орієнтовна тривалість / тяжкість *</label>
+                  <select
+                    value={severity}
+                    onChange={(e) => setSeverity(e.target.value as InjurySeverity)}
+                    className="w-full bg-gray-900 border border-gray-700 rounded-xl px-3 py-2.5 text-sm text-white focus:outline-none focus:border-brand-blue"
+                  >
+                    {SEVERITIES.map((s) => (
+                      <option key={s.value} value={s.value}>
+                        {s.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
               </div>
-              <div>
-                <label className="block text-xs text-gray-400 mb-1">Дата травми *</label>
-                <input
-                  type="date"
-                  value={dateOfInjury}
-                  max={new Date().toISOString().split("T")[0]}
-                  onChange={(e) => setDateOfInjury(e.target.value)}
-                  className="w-full bg-gray-900 border border-gray-700 rounded-xl px-3 py-2.5 text-sm text-white focus:outline-none focus:border-brand-blue"
-                />
-              </div>
-            </div>
+            ) : (
+              <>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <label className="block text-xs text-gray-400 mb-1">Тип травми *</label>
+                    <select
+                      value={injuryType}
+                      onChange={(e) => setInjuryType(e.target.value as InjuryType)}
+                      className="w-full bg-gray-900 border border-gray-700 rounded-xl px-3 py-2.5 text-sm text-white focus:outline-none focus:border-brand-blue"
+                    >
+                      {INJURY_TYPES.filter((t) => t.value !== "other").map((t) => (
+                        <option key={t.value} value={t.value}>
+                          {t.label}
+                        </option>
+                      ))}
+                      <option value="other">Інше ушкодження</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-xs text-gray-400 mb-1">Дата травми *</label>
+                    <input
+                      type="date"
+                      value={dateOfInjury}
+                      max={new Date().toISOString().split("T")[0]}
+                      onChange={(e) => setDateOfInjury(e.target.value)}
+                      className="w-full bg-gray-900 border border-gray-700 rounded-xl px-3 py-2.5 text-sm text-white focus:outline-none focus:border-brand-blue"
+                    />
+                  </div>
+                </div>
 
-            {/* Обставини (експозиція) */}
-            <div>
-              <label className="block text-xs text-gray-400 mb-1">Обставини (експозиція)</label>
-              <div className="grid grid-cols-3 gap-2">
-                <button
-                  type="button"
-                  onClick={() => setActivityType("training")}
-                  className={`py-2 text-xs rounded-xl border font-semibold transition ${
-                    activityType === "training"
-                      ? "bg-sky-500/20 border-sky-400 text-sky-300"
-                      : "border-gray-700 text-gray-400 hover:border-gray-500"
-                  }`}
-                >
-                  ⏱️ Тренування
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setActivityType("match")}
-                  className={`py-2 text-xs rounded-xl border font-semibold transition ${
-                    activityType === "match"
-                      ? "bg-emerald-500/20 border-emerald-400 text-emerald-300"
-                      : "border-gray-700 text-gray-400 hover:border-gray-500"
-                  }`}
-                >
-                  ⚽ Матч
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setActivityType("other")}
-                  className={`py-2 text-xs rounded-xl border font-semibold transition ${
-                    activityType === "other"
-                      ? "bg-amber-500/20 border-amber-400 text-amber-300"
-                      : "border-gray-700 text-gray-400 hover:border-gray-500"
-                  }`}
-                >
-                  🏃 Побут / індивідуально
-                </button>
-              </div>
-            </div>
-
-            {/* Хвилина / фаза та покриття */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-1">
-              <div>
-                <label className="block text-xs text-gray-400 mb-1">
-                  {activityType === "match" ? "Хвилина матчу" : "Фаза тренування"}
-                </label>
-                <input
-                  type="text"
-                  value={timingPhase}
-                  onChange={(e) => setTimingPhase(e.target.value)}
-                  placeholder={
-                    activityType === "match"
-                      ? "напр., 34' (1-й тайм) або 75'"
-                      : "напр., Розминка, Двосторонка, Кінець"
-                  }
-                  className="w-full bg-gray-900 border border-gray-700 rounded-xl px-3 py-2 text-xs text-white placeholder-gray-600 focus:outline-none focus:border-brand-blue"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs text-gray-400 mb-1">Покриття поля</label>
-                <select
-                  value={pitchSurface}
-                  onChange={(e) => setPitchSurface(e.target.value)}
-                  className="w-full bg-gray-900 border border-gray-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-brand-blue"
-                >
-                  <option value="natural">🌱 Натуральний газон</option>
-                  <option value="artificial">🟩 Штучна трава (синтетика 3G/4G)</option>
-                  <option value="hybrid">🌿 Гібридне поле</option>
-                  <option value="arena">🏟️ Критий манеж / паркет</option>
-                </select>
-              </div>
-            </div>
-
-            {/* Локалізація та Сторона */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div>
-                <label className="block text-xs text-gray-400 mb-1">Локалізація *</label>
-                <select
-                  value={location}
-                  onChange={(e) => setLocation(e.target.value as InjuryLocation)}
-                  className="w-full bg-gray-900 border border-gray-700 rounded-xl px-3 py-2.5 text-sm text-white focus:outline-none focus:border-brand-blue"
-                >
-                  <option value="">— оберіть —</option>
-                  {LOCATIONS.map((l) => (
-                    <option key={l.value} value={l.value}>
-                      {l.label}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div>
-                <label className="block text-xs text-gray-400 mb-1">Сторона *</label>
-                <div className="flex gap-2">
-                  {(["left", "right", "bilateral"] as InjurySide[]).map((s) => (
+                {/* Де отримано травму (експозиція) */}
+                <div>
+                  <label className="block text-xs text-gray-400 mb-1">Де отримано? (для індексу експозиції)</label>
+                  <div className="grid grid-cols-3 gap-2">
                     <button
-                      key={s}
                       type="button"
-                      onClick={() => setSide(s)}
-                      className={`flex-1 py-2 text-xs rounded-xl border transition-colors ${
-                        side === s
-                          ? "bg-brand-blue/20 border-brand-blue text-brand-blue font-bold"
+                      onClick={() => setActivityType("training")}
+                      className={`py-2 text-xs rounded-xl border font-semibold transition ${
+                        activityType === "training"
+                          ? "bg-sky-500/20 border-sky-400 text-sky-300"
                           : "border-gray-700 text-gray-400 hover:border-gray-500"
                       }`}
                     >
-                      {s === "left" ? "Ліва" : s === "right" ? "Права" : "Обидві"}
+                      ⏱️ Тренування
                     </button>
-                  ))}
+                    <button
+                      type="button"
+                      onClick={() => setActivityType("match")}
+                      className={`py-2 text-xs rounded-xl border font-semibold transition ${
+                        activityType === "match"
+                          ? "bg-emerald-500/20 border-emerald-400 text-emerald-300"
+                          : "border-gray-700 text-gray-400 hover:border-gray-500"
+                      }`}
+                    >
+                      ⚽ Матч
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setActivityType("other")}
+                      className={`py-2 text-xs rounded-xl border font-semibold transition ${
+                        activityType === "other"
+                          ? "bg-amber-500/20 border-amber-400 text-amber-300"
+                          : "border-gray-700 text-gray-400 hover:border-gray-500"
+                      }`}
+                    >
+                      🏠 Поза полем / побут
+                    </button>
+                  </div>
                 </div>
-              </div>
-            </div>
 
-            {/* Механізм ушкодження */}
-            <div>
-              <label className="block text-xs text-gray-400 mb-1">Механізм ушкодження</label>
-              <div className="flex gap-2">
-                {MECHANISMS.map((m) => (
-                  <button
-                    key={m.value}
-                    type="button"
-                    onClick={() => setMechanism(m.value)}
-                    className={`flex-1 py-2 text-xs rounded-xl border transition-colors ${
-                      mechanism === m.value
-                        ? "bg-brand-blue/20 border-brand-blue text-brand-blue font-bold"
-                        : "border-gray-700 text-gray-400 hover:border-gray-500"
-                    }`}
-                  >
-                    {m.label}
-                  </button>
-                ))}
-              </div>
-            </div>
+                {/* Хвилина / фаза та покриття */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-1">
+                  <div>
+                    <label className="block text-xs text-gray-400 mb-1">
+                      {activityType === "match" ? "Хвилина матчу" : "Фаза тренування"}
+                    </label>
+                    <input
+                      type="text"
+                      value={timingPhase}
+                      onChange={(e) => setTimingPhase(e.target.value)}
+                      placeholder={
+                        activityType === "match"
+                          ? "напр., 34' (1-й тайм) або 75'"
+                          : "напр., Розминка, Двосторонка, Кінець"
+                      }
+                      className="w-full bg-gray-900 border border-gray-700 rounded-xl px-3 py-2 text-xs text-white placeholder-gray-600 focus:outline-none focus:border-brand-blue"
+                    />
+                  </div>
 
-            {/* Зняття з гри / тренування */}
-            <div>
-              <label className="block text-xs text-gray-400 mb-1">Зняття з гри / тренування</label>
-              <div className="grid grid-cols-3 gap-2">
-                {[
-                  { key: "immediate", label: "Негайне зняття", icon: "🚨" },
-                  { key: "halftime", label: "Дограв до заміни", icon: "⚠️" },
-                  { key: "finished", label: "Закінчив гру", icon: "✅" },
-                ].map((item) => (
-                  <button
-                    key={item.key}
-                    type="button"
-                    onClick={() => setRemovalFromPlay(item.key as any)}
-                    className={`py-2 px-2 text-xs rounded-xl border font-semibold transition flex items-center justify-center gap-1.5 ${
-                      removalFromPlay === item.key
-                        ? "bg-slate-800 border-sky-400 text-sky-300"
-                        : "border-gray-700 text-gray-400 hover:border-gray-600"
-                    }`}
-                  >
-                    <span>{item.icon}</span>
-                    <span className="truncate">{item.label}</span>
-                  </button>
-                ))}
-              </div>
-            </div>
+                  <div>
+                    <label className="block text-xs text-gray-400 mb-1">Покриття поля</label>
+                    <select
+                      value={pitchSurface}
+                      onChange={(e) => setPitchSurface(e.target.value)}
+                      className="w-full bg-gray-900 border border-gray-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-brand-blue"
+                    >
+                      <option value="natural">🌱 Натуральний газон</option>
+                      <option value="artificial">🟩 Штучна трава (синтетика 3G/4G)</option>
+                      <option value="hybrid">🌿 Гібридне поле</option>
+                      <option value="arena">🏟️ Критий манеж / паркет</option>
+                    </select>
+                  </div>
+                </div>
+
+                {/* Локалізація та Сторона */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <label className="block text-xs text-gray-400 mb-1">Локалізація *</label>
+                    <select
+                      value={location}
+                      onChange={(e) => setLocation(e.target.value as InjuryLocation)}
+                      className="w-full bg-gray-900 border border-gray-700 rounded-xl px-3 py-2.5 text-sm text-white focus:outline-none focus:border-brand-blue"
+                    >
+                      <option value="">— оберіть —</option>
+                      {LOCATIONS.map((l) => (
+                        <option key={l.value} value={l.value}>
+                          {l.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-xs text-gray-400 mb-1">Сторона *</label>
+                    <div className="flex gap-2">
+                      {(["left", "right", "bilateral"] as InjurySide[]).map((s) => (
+                        <button
+                          key={s}
+                          type="button"
+                          onClick={() => setSide(s)}
+                          className={`flex-1 py-2 text-xs rounded-xl border transition-colors ${
+                            side === s
+                              ? "bg-brand-blue/20 border-brand-blue text-brand-blue font-bold"
+                              : "border-gray-700 text-gray-400 hover:border-gray-500"
+                          }`}
+                        >
+                          {s === "left" ? "Ліва" : s === "right" ? "Права" : "Обидві"}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Механізм ушкодження */}
+                <div>
+                  <label className="block text-xs text-gray-400 mb-1">Механізм ушкодження</label>
+                  <div className="flex gap-2">
+                    {MECHANISMS.map((m) => (
+                      <button
+                        key={m.value}
+                        type="button"
+                        onClick={() => setMechanism(m.value)}
+                        className={`flex-1 py-2 text-xs rounded-xl border transition-colors ${
+                          mechanism === m.value
+                            ? "bg-brand-blue/20 border-brand-blue text-brand-blue font-bold"
+                            : "border-gray-700 text-gray-400 hover:border-gray-500"
+                        }`}
+                      >
+                        {m.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Зняття з гри / тренування */}
+                <div>
+                  <label className="block text-xs text-gray-400 mb-1">Зняття з гри / тренування</label>
+                  <div className="grid grid-cols-3 gap-2">
+                    {[
+                      { key: "immediate", label: "Негайне зняття", icon: "🚨" },
+                      { key: "halftime", label: "Дограв до заміни", icon: "⚠️" },
+                      { key: "finished", label: "Закінчив гру", icon: "✅" },
+                    ].map((item) => (
+                      <button
+                        key={item.key}
+                        type="button"
+                        onClick={() => setRemovalFromPlay(item.key as any)}
+                        className={`py-2 px-2 text-xs rounded-xl border font-semibold transition flex items-center justify-center gap-1.5 ${
+                          removalFromPlay === item.key
+                            ? "bg-slate-800 border-sky-400 text-sky-300"
+                            : "border-gray-700 text-gray-400 hover:border-gray-600"
+                        }`}
+                      >
+                        <span>{item.icon}</span>
+                        <span className="truncate">{item.label}</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </>
+            )}
           </section>
 
-          {/* Блок 2: Рівень болю та опис */}
+          {/* Блок 2: Рівень болю / симптоми та опис */}
           <section className="bg-surface rounded-2xl border border-gray-800 p-5 space-y-4 shadow-lg">
-            <div>
-              <div className="flex justify-between items-center mb-2">
-                <label className="text-xs text-gray-400">
-                  Рівень болю (Шкала ВАШ): <span className="text-white font-bold">{vasScore}/10</span>
-                </label>
-                <span
-                  className={`text-[11px] font-medium px-2 py-0.5 rounded-full ${
-                    vasScore <= 3
-                      ? "bg-status-ok/20 text-status-ok"
+            {!isIllnessMode && (
+              <div>
+                <div className="flex justify-between items-center mb-2">
+                  <label className="text-xs text-gray-400">
+                    Рівень болю (Шкала ВАШ): <span className="text-white font-bold">{vasScore}/10</span>
+                  </label>
+                  <span
+                    className={`text-[11px] font-medium px-2 py-0.5 rounded-full ${
+                      vasScore <= 3
+                        ? "bg-status-ok/20 text-status-ok"
+                        : vasScore <= 6
+                        ? "bg-status-warn/20 text-status-warn"
+                        : "bg-status-danger/20 text-status-danger"
+                    }`}
+                  >
+                    {vasScore === 0
+                      ? "Без болю"
+                      : vasScore <= 3
+                      ? "Слабкий біль"
                       : vasScore <= 6
-                      ? "bg-status-warn/20 text-status-warn"
-                      : "bg-status-danger/20 text-status-danger"
-                  }`}
-                >
-                  {vasScore === 0
-                    ? "Без болю"
-                    : vasScore <= 3
-                    ? "Слабкий біль"
-                    : vasScore <= 6
-                    ? "Помірний біль"
-                    : vasScore <= 8
-                    ? "Сильний біль"
-                    : "Нестерпний біль"}
-                </span>
-              </div>
+                      ? "Помірний біль"
+                      : vasScore <= 8
+                      ? "Сильний біль"
+                      : "Нестерпний біль"}
+                  </span>
+                </div>
 
-              {/* Шкала ВАШ */}
-              <div className="grid grid-cols-11 gap-1">
-                {Array.from({ length: 11 }, (_, i) => i).map((score) => {
-                  const isSelected = vasScore === score;
-                  const colorClass =
-                    score <= 3
-                      ? isSelected
-                        ? "bg-status-ok border-status-ok text-white font-bold"
-                        : "border-gray-700 text-gray-400 hover:border-status-ok/50"
-                      : score <= 6
-                      ? isSelected
-                        ? "bg-status-warn border-status-warn text-white font-bold"
-                        : "border-gray-700 text-gray-400 hover:border-status-warn/50"
-                      : isSelected
-                      ? "bg-status-danger border-status-danger text-white font-bold"
-                      : "border-gray-700 text-gray-400 hover:border-status-danger/50";
+                {/* Шкала ВАШ */}
+                <div className="grid grid-cols-11 gap-1">
+                  {Array.from({ length: 11 }, (_, i) => i).map((score) => {
+                    const isSelected = vasScore === score;
+                    const colorClass =
+                      score <= 3
+                        ? isSelected
+                          ? "bg-status-ok border-status-ok text-white font-bold"
+                          : "border-gray-700 text-gray-400 hover:border-status-ok/50"
+                        : score <= 6
+                        ? isSelected
+                          ? "bg-status-warn border-status-warn text-white font-bold"
+                          : "border-gray-700 text-gray-400 hover:border-status-warn/50"
+                        : isSelected
+                        ? "bg-status-danger border-status-danger text-white font-bold"
+                        : "border-gray-700 text-gray-400 hover:border-status-danger/50";
 
-                  return (
-                    <button
-                      key={score}
-                      type="button"
-                      onClick={() => setVasScore(score)}
-                      className={`py-2 text-xs rounded-lg border transition-all text-center ${colorClass}`}
-                    >
-                      {score}
-                    </button>
-                  );
-                })}
+                    return (
+                      <button
+                        key={score}
+                        type="button"
+                        onClick={() => setVasScore(score)}
+                        className={`py-2 text-xs rounded-lg border transition-all text-center ${colorClass}`}
+                      >
+                        {score}
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
-            </div>
+            )}
 
             <div>
               <label className="block text-xs text-gray-400 mb-1">
-                Опис / обставини моменту травми (опціонально)
+                {isIllnessMode
+                  ? "Симптоми / діагноз / рекомендації"
+                  : "Опис / обставини моменту травми (опціонально)"}
               </label>
               <textarea
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
-                rows={3}
-                placeholder="Як саме сталася травма, скарги гравця, чи набрякло місце удару..."
+                rows={isIllnessMode ? 4 : 3}
+                placeholder={
+                  isIllnessMode
+                    ? "Напр.: ГРВІ, температура 37.8°C, біль у горлі; домашній режим до огляду..."
+                    : "Як саме сталася травма, скарги гравця, чи набрякло місце удару..."
+                }
                 className="w-full bg-gray-900 border border-gray-700 rounded-xl px-3 py-2 text-sm text-white placeholder-gray-600 focus:outline-none focus:border-brand-blue resize-none shadow-inner"
               />
             </div>
@@ -833,8 +956,32 @@ export default function InjuryForm({
 
         {/* ПРАВА КОЛОНКА: Стандарти UEFA, OSIICS та прогноз */}
         <div className="lg:col-span-5 space-y-5">
-          {/* Режим тренера: інформаційна плашка */}
-          {formMode === "coach_quick" ? (
+          {isIllnessMode ? (
+            <div className="bg-cyan-950/25 border border-cyan-500/30 rounded-2xl p-5 space-y-3">
+              <div className="flex items-center gap-2 text-cyan-300 font-bold text-sm">
+                <span>🤒</span>
+                <span>Окремий облік захворювань (UEFA / IOC)</span>
+              </div>
+              <p className="text-xs text-slate-300 leading-relaxed">
+                Запис фіксує тимчасову непрацездатність гравця через хворобу (ГРВІ, інфекція, лікарняний)
+                та <strong>не включається</strong> у розрахунок спортивного травматизму на 1000 годин.
+              </p>
+              <div className="text-[11px] text-slate-400 space-y-1 bg-slate-900/70 p-3 rounded-xl border border-slate-800">
+                <div>• Гравець буде позначений як недоступний у складі.</div>
+                <div>• У графіку RTP з'явиться в окремому блоці повернення до форми.</div>
+              </div>
+              <div>
+                <label className="block text-xs text-gray-400 mb-1">Код OSIICS (опціонально)</label>
+                <input
+                  type="text"
+                  value={osiicsCode}
+                  onChange={(e) => setOsiicsCode(e.target.value.toUpperCase())}
+                  placeholder="INFC"
+                  className="w-full bg-gray-900 border border-gray-700 rounded-xl px-3 py-2 text-xs font-mono text-white uppercase focus:outline-none focus:border-brand-blue"
+                />
+              </div>
+            </div>
+          ) : formMode === "coach_quick" ? (
             <div className="bg-amber-950/30 border border-amber-500/30 rounded-2xl p-5 space-y-3">
               <div className="flex items-center gap-2 text-amber-300 font-bold text-sm">
                 <span>⏱️</span>
@@ -1032,9 +1179,19 @@ export default function InjuryForm({
               type="button"
               onClick={handleSubmit}
               disabled={loading}
-              className="w-full bg-brand-blue hover:bg-blue-600 disabled:opacity-50 text-white font-bold py-3.5 rounded-xl transition-all shadow-glow-sm flex items-center justify-center gap-2"
+              className={`w-full disabled:opacity-50 text-white font-bold py-3.5 rounded-xl transition-all shadow-glow-sm flex items-center justify-center gap-2 ${
+                isIllnessMode
+                  ? "bg-cyan-600 hover:bg-cyan-500"
+                  : "bg-brand-blue hover:bg-blue-600"
+              }`}
             >
-              <span>{loading ? "Збереження..." : "Зафіксувати травму"}</span>
+              <span>
+                {loading
+                  ? "Збереження..."
+                  : isIllnessMode
+                  ? "Зафіксувати захворювання"
+                  : "Зафіксувати травму"}
+              </span>
               <span>→</span>
             </button>
             {onCancel && (

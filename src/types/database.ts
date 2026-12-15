@@ -51,6 +51,8 @@ export type InjuryMechanism = "contact" | "non_contact" | "overuse";
 
 export type InjuryStatus = "active" | "rehabilitation" | "closed";
 
+export type MedicalCaseCategory = "injury" | "illness";
+
 // ─── Стандарти OSIICS та UEFA (Етап 4.1) ───────────────────────────
 export type InjuryOnset = "acute" | "gradual" | "unknown";
 export type InjuryOccurrence = "new" | "recurrence" | "exacerbation" | "unknown";
@@ -283,6 +285,7 @@ export type Injury = {
   next_exam_date: string | null;  // дата наступного контрольного огляду (НЕ прогноз RTP)
 
   status: InjuryStatus;
+  case_category?: MedicalCaseCategory;
   activity_type?: "training" | "match" | "other" | null;
   description: string | null;
   days_missed: number | null;

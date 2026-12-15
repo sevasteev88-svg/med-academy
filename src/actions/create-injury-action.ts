@@ -4,6 +4,7 @@ import { createClient } from "@/utils/supabase/server";
 import { revalidatePath } from "next/cache";
 import { assertTeamStaff, assertPlayerAccess, isDoctor } from "@/lib/auth";
 import { logAudit } from "@/lib/audit";
+import { isIllnessCase } from "@/lib/dictionaries";
 import type {
   InjuryLocation,
   InjuryMechanism,
@@ -12,6 +13,7 @@ import type {
   InjuryType,
   InjuryOnset,
   InjuryOccurrence,
+  MedicalCaseCategory,
 } from "@/types/database";
 
 export type CreateInjuryState = {
@@ -21,6 +23,7 @@ export type CreateInjuryState = {
 
 type CreateInjuryInput = {
   playerId: string;
+  caseCategory?: MedicalCaseCategory;
   injuryType: InjuryType;
   location: InjuryLocation;
   side: InjurySide;
@@ -88,31 +91,62 @@ async function insertInjury(input: CreateInjuryInput) {
     finalDescription = `[ЗВІТ ТРЕНЕРА - ${auth.user.fullName || "Тренер"}]: ${finalDescription || "Первинна фіксація на полі/виїзді"}`;
   }
 
-  const { data, error } = await supabase
+  const resolvedCategory: MedicalCaseCategory =
+    input.caseCategory === "illness" || input.caseCategory === "injury"
+      ? input.caseCategory
+      : isIllnessCase({
+          injury_type: input.injuryType,
+          location: input.location,
+          osiics_code: input.osiicsCode,
+          description: finalDescription,
+        })
+        ? "illness"
+        : "injury";
+
+  const resolvedActivityType: "training" | "match" | "other" =
+    resolvedCategory === "illness"
+      ? input.activityType || "other"
+      : input.activityType || "training";
+
+  const insertPayload: Record<string, unknown> = {
+    club_id: auth.user.clubId,
+    player_id: input.playerId,
+    case_category: resolvedCategory,
+    injury_type: input.injuryType,
+    location: input.location,
+    side: input.side,
+    severity: input.severity,
+    mechanism: input.mechanism,
+    date_of_injury: input.dateOfInjury,
+    vas_score: input.vasScore ?? null,
+    expected_return_date: input.expectedReturnDate ?? null,
+    description: finalDescription || null,
+    osiics_code: input.osiicsCode?.trim() || (resolvedCategory === "illness" ? "INFC" : null),
+    onset: input.onset || (resolvedCategory === "illness" ? "gradual" : "acute"),
+    occurrence: input.occurrence || "new",
+    activity_type: resolvedActivityType,
+    previous_injury_id: input.previousInjuryId || null,
+    status: "active",
+    // Класифікація (MLG-R/BAMIC/Munich) додається окремо через
+    // класифікатор у картці травми — classify-injury-action.
+  };
+
+  let { data, error } = await supabase
     .from("injuries")
-    .insert({
-      club_id: auth.user.clubId,
-      player_id: input.playerId,
-      injury_type: input.injuryType,
-      location: input.location,
-      side: input.side,
-      severity: input.severity,
-      mechanism: input.mechanism,
-      date_of_injury: input.dateOfInjury,
-      vas_score: input.vasScore ?? null,
-      expected_return_date: input.expectedReturnDate ?? null,
-      description: finalDescription || null,
-      osiics_code: input.osiicsCode?.trim() || null,
-      onset: input.onset || "acute",
-      occurrence: input.occurrence || "new",
-      activity_type: input.activityType || "training",
-      previous_injury_id: input.previousInjuryId || null,
-      status: "active",
-      // Класифікація (MLG-R/BAMIC/Munich) додається окремо через
-      // класифікатор у картці травми — classify-injury-action.
-    })
+    .insert(insertPayload)
     .select()
     .single();
+
+  if (error && error.message?.includes("case_category")) {
+    const { case_category: _omit, ...fallbackPayload } = insertPayload;
+    const retryRes = await supabase
+      .from("injuries")
+      .insert(fallbackPayload)
+      .select()
+      .single();
+    data = retryRes.data;
+    error = retryRes.error;
+  }
 
   if (error) return { error: error.message };
 
@@ -122,6 +156,7 @@ async function insertInjury(input: CreateInjuryInput) {
     entityId: data?.id,
     playerId: input.playerId,
     meta: {
+      case_category: resolvedCategory,
       location: input.location,
       side: input.side,
       osiics_code: input.osiicsCode,
@@ -135,6 +170,12 @@ async function insertInjury(input: CreateInjuryInput) {
   revalidatePath("/injuries", "page");
   revalidatePath("/team/readiness", "page");
   revalidatePath("/players/[id]", "page");
+  revalidatePath("/exposures", "page");
+  revalidatePath("/statistics", "page");
+  revalidatePath("/rtp", "page");
+  revalidatePath("/reports/patterns", "page");
+  revalidatePath("/reports/weekly", "page");
+  revalidatePath("/availability", "page");
   revalidatePath("/", "page");
 
   return { data };
@@ -162,7 +203,12 @@ export async function createInjuryAction(
   const osiicsCode = (formData.get("osiicsCode") as string) || undefined;
   const onset = (formData.get("onset") as InjuryOnset) || "acute";
   const occurrence = (formData.get("occurrence") as InjuryOccurrence) || "new";
-  const activityType = (formData.get("activityType") as "training" | "match" | "other") || "training";
+  const caseCategoryRaw = formData.get("caseCategory") as string | null;
+  const caseCategory: MedicalCaseCategory | undefined =
+    caseCategoryRaw === "illness" || caseCategoryRaw === "injury" ? caseCategoryRaw : undefined;
+  const activityTypeRaw = formData.get("activityType") as "training" | "match" | "other" | null;
+  const activityType =
+    caseCategory === "illness" ? activityTypeRaw || "other" : activityTypeRaw || "training";
   const previousInjuryId = (formData.get("previousInjuryId") as string) || undefined;
 
   if (!playerId || !injuryType || !location || !severity || !dateOfInjury) {
@@ -171,6 +217,7 @@ export async function createInjuryAction(
 
   const result = await insertInjury({
     playerId,
+    caseCategory,
     injuryType,
     location,
     side,

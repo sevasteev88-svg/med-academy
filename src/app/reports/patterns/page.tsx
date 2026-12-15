@@ -5,6 +5,7 @@ import InjuryPatternsAI, {
   PatternsSummary,
 } from "@/components/reports/InjuryPatternsAI";
 import { calculateExposureMetrics } from "@/lib/exposure-calculator";
+import { isIllnessCase } from "@/lib/constants";
 import Link from "next/link";
 
 export default async function InjuryPatternsPage() {
@@ -16,6 +17,7 @@ export default async function InjuryPatternsPage() {
     .select(
       `id, injury_type, location, side, severity, mechanism, vas_score,
        status, date_of_injury, expected_return_date, actual_return_date, activity_type,
+       osiics_code, description, case_category,
        players!inner (
          id, first_name, last_name, position, date_of_birth, sex,
          teams!inner ( id, name )
@@ -49,7 +51,7 @@ export default async function InjuryPatternsPage() {
 
   // 1. Запити до бази даних
   const [
-    { data: injuriesRaw },
+    injuriesRes,
     { data: maturationRaw },
     { data: teamPlayersRaw },
     { data: exposuresRaw },
@@ -59,6 +61,25 @@ export default async function InjuryPatternsPage() {
     teamPlayersQuery,
     exposuresQuery,
   ]);
+
+  let injuriesRaw = injuriesRes.data as any[] | null;
+  if (injuriesRes.error && injuriesRes.error.message?.includes("case_category")) {
+    let fallbackQ = supabase
+      .from("injuries")
+      .select(
+        `id, injury_type, location, side, severity, mechanism, vas_score,
+         status, date_of_injury, expected_return_date, actual_return_date, activity_type,
+         osiics_code, description,
+         players!inner (
+           id, first_name, last_name, position, date_of_birth, sex,
+           teams!inner ( id, name )
+         )`
+      )
+      .order("date_of_injury", { ascending: false });
+    if (clubId) fallbackQ = fallbackQ.eq("club_id", clubId);
+    const fbRes = await fallbackQ;
+    injuriesRaw = fbRes.data as any[] | null;
+  }
 
   // ─── Форматування ────────────────────────────────────────
 
@@ -99,8 +120,8 @@ export default async function InjuryPatternsPage() {
     return best;
   }
 
-  // Травми з розширеними даними
-  const injuries = (injuriesRaw ?? []).map((inj: any) => {
+  // Розділяємо спортивні травми та захворювання (ГРВІ)
+  const allMappedRecords = (injuriesRaw ?? []).map((inj: any) => {
     const playerId = inj.players.id;
     const mat =
       matNearestToInjury(playerId, inj.players.date_of_birth, inj.date_of_injury) ||
@@ -131,11 +152,30 @@ export default async function InjuryPatternsPage() {
       expectedReturn: inj.expected_return_date,
       actualReturn: inj.actual_return_date,
       daysMissed,
-      activityType: inj.activity_type ?? "training",
+      activityType: inj.activity_type ?? null,
+      caseCategory: inj.case_category ?? null,
+      osiicsCode: inj.osiics_code ?? null,
+      description: inj.description ?? null,
+      isIllness: isIllnessCase(inj),
       growthPhase: mat?.growth_phase ?? null,
       riskZone: mat?.risk_zone ?? null,
     };
   });
+
+  const injuries = allMappedRecords.filter((r) => !r.isIllness);
+  const illnesses = allMappedRecords.filter((r) => r.isIllness);
+
+  const illnessByTeamMap = new Map<string, { teamName: string; count: number }>();
+  for (const ill of illnesses) {
+    const existing = illnessByTeamMap.get(ill.teamId) ?? { teamName: ill.teamName, count: 0 };
+    existing.count++;
+    illnessByTeamMap.set(ill.teamId, existing);
+  }
+  const illnessSummary = {
+    totalIllnesses: illnesses.length,
+    totalDaysMissed: illnesses.reduce((s, r) => s + Math.max(0, r.daysMissed ?? 0), 0),
+    byTeam: Array.from(illnessByTeamMap.values()).sort((a, b) => b.count - a.count),
+  };
 
   // Рецидиви: гравці з >1 травмою
   const playerInjuries = new Map<string, any[]>();
@@ -172,16 +212,21 @@ export default async function InjuryPatternsPage() {
     injuryRate: t.players > 0 ? (t.injuries / t.players).toFixed(1) : "0",
   }));
 
-  // Розрахунок метрик експозиції та захворюваності (травми на 1000 годин)
+  // Розрахунок метрик експозиції та травматизму (травми на 1000 годин, без захворювань)
   const exposureMetrics = calculateExposureMetrics(
     exposuresRaw ?? [],
-    injuries.map((i) => ({
+    allMappedRecords.map((i) => ({
       date_of_injury: i.dateOfInjury,
       actual_return_date: i.actualReturn,
       expected_return_date: i.expectedReturn,
       status: i.status,
       team_id: i.teamId,
       activity_type: i.activityType,
+      case_category: i.caseCategory,
+      injury_type: i.injuryType,
+      location: i.location,
+      osiics_code: i.osiicsCode,
+      description: i.description,
     }))
   );
 
@@ -203,6 +248,7 @@ export default async function InjuryPatternsPage() {
     maturationKnownCount,
     maturationUnknownCount,
     exposureMetrics,
+    illnessSummary,
   };
 
   // Виключно знеособлені агрегати для передачі в ШІ
@@ -242,6 +288,7 @@ export default async function InjuryPatternsPage() {
         ? `${exposureMetrics.displayLabel} (тренування: ${exposureMetrics.trainingDisplayLabel}, матчі: ${exposureMetrics.matchDisplayLabel}; тягар: ${exposureMetrics.burdenDisplayLabel})`
         : "Недостатньо годин експозиції для розрахунку показника на 1000 годин",
     },
+    illnessSummary,
   };
 
   return (

@@ -1,7 +1,7 @@
 import { createClient } from "@/utils/supabase/server";
 import { getCurrentUser, DEFAULT_CLUB_ID } from "@/lib/auth";
 import Card from "@/components/ui/Card";
-import { INJURY_TYPE_UA, LOCATION_UA, SEVERITY_UA, MECHANISM_UA, POSITION_LABELS, TEAM_CATEGORY_UA } from "@/lib/constants";
+import { INJURY_TYPE_UA, LOCATION_UA, SEVERITY_UA, MECHANISM_UA, POSITION_LABELS, TEAM_CATEGORY_UA, isIllnessCase } from "@/lib/constants";
 import BodyHeatmap, { InjuryPoint } from "@/components/statistics/BodyHeatmap";
 
 function daysSince(d:string){return Math.floor((Date.now()-new Date(d).getTime())/86400000);}
@@ -12,13 +12,44 @@ export default async function StatisticsPage() {
   const user = await getCurrentUser();
   const { data: allInjuries } = await supabase.from("injuries").select("*, players!inner ( first_name, last_name, position, teams!inner ( id, name, category ) )").order("date_of_injury", { ascending: false });
   const { data: teams } = await supabase.from("teams").select("id, name, category, sort_order, players ( id )").eq("club_id", user?.clubId || DEFAULT_CLUB_ID).order("sort_order", { ascending: true });
-  const injuries = allInjuries ?? [];
+  const allRecords = allInjuries ?? [];
+  const injuries = allRecords.filter((i: any) => !isIllnessCase(i));
+  const illnesses = allRecords.filter((i: any) => isIllnessCase(i));
+
   const totalInjuries = injuries.length;
   const totalDaysMissed = injuries.reduce((s,i) => s + calcDaysMissed(i), 0);
   const activeCount = injuries.filter(i => i.status === "active").length;
   const rehabCount = injuries.filter(i => i.status === "rehabilitation").length;
   const closedCount = injuries.filter(i => i.status === "closed").length;
   const avgDaysMissed = closedCount > 0 ? Math.round(injuries.filter(i=>i.status==="closed").reduce((s,i)=>s+calcDaysMissed(i),0)/closedCount) : 0;
+
+  // Окрема статистика захворювань (ГРВІ / лікарняні)
+  const totalIllnesses = illnesses.length;
+  const activeIllnessCount = illnesses.filter((i: any) => i.status !== "closed").length;
+  const closedIllnessCount = illnesses.filter((i: any) => i.status === "closed").length;
+  const totalIllnessDays = illnesses.reduce((s, i) => s + calcDaysMissed(i), 0);
+  const avgIllnessDays =
+    closedIllnessCount > 0
+      ? Math.round(
+          illnesses
+            .filter((i: any) => i.status === "closed")
+            .reduce((s, i) => s + calcDaysMissed(i), 0) / closedIllnessCount
+        )
+      : 0;
+  const illnessTeamMap: Record<string, { name: string; count: number; days: number }> = {};
+  for (const team of teams ?? []) {
+    illnessTeamMap[team.id] = { name: team.name, count: 0, days: 0 };
+  }
+  for (const ill of illnesses) {
+    const tid = (ill as any).players?.teams?.id;
+    if (tid && illnessTeamMap[tid]) {
+      illnessTeamMap[tid].count++;
+      illnessTeamMap[tid].days += calcDaysMissed(ill);
+    }
+  }
+  const illnessByTeam = Object.values(illnessTeamMap)
+    .filter((t) => t.count > 0)
+    .sort((a, b) => b.count - a.count);
 
   function buildRanking(key:string, labelMap:Record<string,string>) {
     const map:Record<string,{count:number;days:number}> = {};
@@ -200,7 +231,58 @@ export default async function StatisticsPage() {
 
         </div>
       </section>
-      {totalInjuries===0&&<Card><p className="text-slate-500 text-center py-8">Статистика з'явиться після додавання даних.</p></Card>}
+
+      {/* Окрема секція захворювань (ГРВІ / лікарняні) */}
+      <section className="pt-2 border-t border-cyan-500/15 space-y-3">
+        <div className="flex items-center justify-between">
+          <h2 className="text-sm font-semibold text-cyan-300 uppercase tracking-wider flex items-center gap-2">
+            <span>🤒</span> Захворювання та лікарняні (окремо від травматизму)
+          </h2>
+          <span className="text-[11px] text-slate-400">Стандарт UEFA / IOC</span>
+        </div>
+
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+          <div className="p-4 rounded-2xl bg-slate-900/60 backdrop-blur-md border border-cyan-500/20">
+            <div className="text-[10px] uppercase tracking-wider text-cyan-400 font-bold mb-1">Всього захворювань</div>
+            <div className="text-2xl font-black font-mono text-white">{totalIllnesses}</div>
+          </div>
+          <div className="p-4 rounded-2xl bg-slate-900/60 backdrop-blur-md border border-cyan-500/20">
+            <div className="text-[10px] uppercase tracking-wider text-amber-400 font-bold mb-1">На лікарняному зараз</div>
+            <div className="text-2xl font-black font-mono text-amber-400">{activeIllnessCount}</div>
+          </div>
+          <div className="p-4 rounded-2xl bg-slate-900/60 backdrop-blur-md border border-cyan-500/20">
+            <div className="text-[10px] uppercase tracking-wider text-slate-400 font-bold mb-1">Днів простою</div>
+            <div className="text-2xl font-black font-mono text-cyan-300">{totalIllnessDays}</div>
+          </div>
+          <div className="p-4 rounded-2xl bg-slate-900/60 backdrop-blur-md border border-cyan-500/20">
+            <div className="text-[10px] uppercase tracking-wider text-emerald-400 font-bold mb-1">Сер. тривалість</div>
+            <div className="text-2xl font-black font-mono text-white">
+              {avgIllnessDays} <span className="text-xs text-slate-400 font-normal">дн.</span>
+            </div>
+          </div>
+        </div>
+
+        {illnessByTeam.length > 0 && (
+          <div className="grid gap-3 md:grid-cols-2">
+            {illnessByTeam.map((t) => (
+              <Card key={t.name}>
+                <div className="flex justify-between items-center">
+                  <div>
+                    <div className="text-sm font-bold text-white">{t.name}</div>
+                    <div className="text-xs text-slate-400">Сезонні захворювання / ГРВІ</div>
+                  </div>
+                  <div className="text-right">
+                    <div className="text-lg font-extrabold font-mono text-cyan-300">{t.count}</div>
+                    <div className="text-[10px] text-slate-400">{t.days} дн. простою</div>
+                  </div>
+                </div>
+              </Card>
+            ))}
+          </div>
+        )}
+      </section>
+
+      {totalInjuries===0&&totalIllnesses===0&&<Card><p className="text-slate-500 text-center py-8">Статистика з&apos;явиться після додавання даних.</p></Card>}
     </div></div>
   );
 }

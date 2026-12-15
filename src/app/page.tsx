@@ -9,7 +9,7 @@ import {
   Bandage, Activity, CheckCircle, Calendar,
   Brain, Stethoscope, Plus, ChevronRight,
 } from "lucide-react";
-import { LOCATION_UA, INJURY_TYPE_UA, formatPosition, formatInjuryType, formatLocation, formatMedicalCaseType, formatMedicalCaseLocation } from "@/lib/constants";
+import { LOCATION_UA, INJURY_TYPE_UA, formatPosition, formatInjuryType, formatLocation, formatMedicalCaseType, formatMedicalCaseLocation, isIllnessCase } from "@/lib/constants";
 import RiskAlertsCenter from "@/components/alerts/RiskAlertsCenter";
 import { getRiskAlerts } from "@/lib/get-risk-alerts";
 import { getPlayerAvailability } from "@/lib/availability";
@@ -166,14 +166,14 @@ export default async function Home() {
     .gte("date", weekAgoStr);
   let allInjuriesQuery = supabase
     .from("injuries")
-    .select("id, activity_type, date_of_injury, actual_return_date, expected_return_date, status");
+    .select("id, activity_type, date_of_injury, actual_return_date, expected_return_date, status, injury_type, location, osiics_code, description, case_category");
   let allExposuresQuery = supabase
     .from("exposures")
     .select("id, team_id, date, type, minutes, players_count");
   let rawTriageQuery = supabase
     .from("injuries")
     .select(`
-      id, player_id, location, injury_type, vas_score, status, osiics_code, description,
+      id, player_id, location, injury_type, vas_score, status, osiics_code, description, case_category,
       is_classified, mlgr_code, bamic_code, munich_type, rtp_min_days, rtp_max_days, rtp_risk,
       players ( id, first_name, last_name, position, teams ( name ), maturation_assessments ( risk_zone, created_at ) )
     `)
@@ -193,9 +193,9 @@ export default async function Home() {
     { count: examsPastWeekCount },
     alerts,
     availability,
-    { data: allInjuriesForExposure },
+    allInjuriesRes,
     { data: allExposures },
-    { data: rawTriageInjuries },
+    rawTriageRes,
   ] = await Promise.all([
     scheduledExamsQuery,
     examsPastWeekQuery,
@@ -206,10 +206,38 @@ export default async function Home() {
     rawTriageQuery,
   ]);
 
-  const activeInjuries = (allInjuriesForExposure ?? []).filter((i: any) => i.status === "active").length;
+  let allInjuriesForExposure = allInjuriesRes.data as any[] | null;
+  if (allInjuriesRes.error && allInjuriesRes.error.message?.includes("case_category")) {
+    let fallbackAllQ = supabase
+      .from("injuries")
+      .select("id, activity_type, date_of_injury, actual_return_date, expected_return_date, status, injury_type, location, osiics_code, description");
+    if (clubId) fallbackAllQ = fallbackAllQ.eq("club_id", clubId);
+    const fbRes = await fallbackAllQ;
+    allInjuriesForExposure = fbRes.data as any[] | null;
+  }
+
+  let rawTriageInjuries = rawTriageRes.data as any[] | null;
+  if (rawTriageRes.error && rawTriageRes.error.message?.includes("case_category")) {
+    let fallbackTriageQ = supabase
+      .from("injuries")
+      .select(`
+        id, player_id, location, injury_type, vas_score, status, osiics_code, description,
+        is_classified, mlgr_code, bamic_code, munich_type, rtp_min_days, rtp_max_days, rtp_risk,
+        players ( id, first_name, last_name, position, teams ( name ), maturation_assessments ( risk_zone, created_at ) )
+      `)
+      .in("status", ["active", "rehabilitation"]);
+    if (clubId) fallbackTriageQ = fallbackTriageQ.eq("club_id", clubId);
+    const fbTriageRes = await fallbackTriageQ;
+    rawTriageInjuries = fbTriageRes.data as any[] | null;
+  }
+
+  const activeRecords = (allInjuriesForExposure ?? []).filter((i: any) => i.status === "active");
+  const activeSportsInjuries = activeRecords.filter((i: any) => !isIllnessCase(i)).length;
+  const activeIllnesses = activeRecords.filter((i: any) => isIllnessCase(i)).length;
+  const activeInjuries = activeRecords.length;
   const onRehab = (allInjuriesForExposure ?? []).filter((i: any) => i.status === "rehabilitation").length;
 
-  // Розрахунок метрик експозиції та захворюваності (травми на 1000 годин)
+  // Розрахунок метрик експозиції та травматизму (травми на 1000 годин; без захворювань)
   const exposureMetrics = calculateExposureMetrics(
     allExposures ?? [],
     (allInjuriesForExposure ?? []).map((i: any) => ({
@@ -217,7 +245,12 @@ export default async function Home() {
       actual_return_date: i.actual_return_date ?? null,
       expected_return_date: i.expected_return_date ?? null,
       status: i.status ?? null,
-      activity_type: i.activity_type ?? "training",
+      activity_type: i.activity_type ?? null,
+      case_category: i.case_category ?? null,
+      injury_type: i.injury_type ?? null,
+      location: i.location ?? null,
+      osiics_code: i.osiics_code ?? null,
+      description: i.description ?? null,
     }))
   );
 
@@ -234,7 +267,13 @@ export default async function Home() {
         { icon: <Calendar size={14} />, value: "Сесія", label: "Внести тренування", accent: "blue", href: "/training" },
       ]
     : [
-        { icon: <Bandage size={14} />, value: activeInjuries, label: "Активні травми", accent: "red", href: "/injuries" },
+        {
+          icon: <Bandage size={14} />,
+          value: activeSportsInjuries,
+          label: activeIllnesses > 0 ? `Активні травми (+${activeIllnesses} ГРВІ)` : "Активні травми",
+          accent: "red",
+          href: "/injuries",
+        },
         { icon: <Activity size={14} />, value: onRehab, label: "На реабілітації", accent: "amber", href: "/rtp" },
         { icon: <CheckCircle size={14} />, value: readyCount, label: "Готові до матчу", accent: "green", href: "/availability" },
         {
@@ -738,6 +777,11 @@ export default async function Home() {
                       </div>
                     </div>
                   </div>
+                  {exposureMetrics.illnessCount > 0 && (
+                    <div className="text-[10px] text-cyan-300/90 bg-cyan-950/25 border border-cyan-500/20 rounded-xl px-2.5 py-1.5">
+                      🤒 Окремо: {exposureMetrics.illnessCount} захв. (ГРВІ) · {exposureMetrics.illnessTimeLossDays} дн. (не включено в індекс)
+                    </div>
+                  )}
                 </div>
               ) : (
                 <div className="p-3.5 rounded-xl bg-slate-950/40 border border-dashed border-slate-800 text-center space-y-2">

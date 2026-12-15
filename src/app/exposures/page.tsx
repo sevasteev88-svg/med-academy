@@ -6,8 +6,8 @@ import Link from "next/link";
 import { Clock } from "lucide-react";
 
 export const metadata = {
-  title: "Експозиція та захворюваність · Медичний штаб",
-  description: "Реєстр командного навантаження та розрахунок травматизму на 1000 годин",
+  title: "Експозиція та травматизм · Медичний штаб",
+  description: "Реєстр командного навантаження та епідеміологічний розрахунок травматизму на 1000 годин (UEFA / IOC)",
 };
 
 export default async function ExposuresPage() {
@@ -18,8 +18,8 @@ export default async function ExposuresPage() {
 
   const supabase = await createClient();
 
-  // 1. Отримуємо команди та підрахунок гравців
-  const [{ data: teamsRaw }, { data: playersRaw }, { data: exposuresRaw }, { data: injuriesRaw }] =
+  // 1. Отримуємо команди, гравців, експозиції та медичні випадки (з фолбеком, якщо міграція ще не застосована)
+  const [{ data: teamsRaw }, { data: playersRaw }, { data: exposuresRaw }, injuriesRes] =
     await Promise.all([
       supabase.from("teams").select("id, name, sort_order").order("sort_order"),
       supabase.from("players").select("id, team_id").is("archived_at", null),
@@ -36,9 +36,22 @@ export default async function ExposuresPage() {
         .from("injuries")
         .select(`
           id, activity_type, date_of_injury, actual_return_date, expected_return_date, status,
+          injury_type, location, osiics_code, description, case_category,
           players ( team_id )
         `),
     ]);
+
+  let injuriesRaw = injuriesRes.data as any[] | null;
+  if (injuriesRes.error && injuriesRes.error.message?.includes("case_category")) {
+    const fallbackRes = await supabase
+      .from("injuries")
+      .select(`
+        id, activity_type, date_of_injury, actual_return_date, expected_return_date, status,
+        injury_type, location, osiics_code, description,
+        players ( team_id )
+      `);
+    injuriesRaw = fallbackRes.data as any[] | null;
+  }
 
   // Підрахунок кількості гравців на команду
   const playersCountMap = new Map<string, number>();
@@ -73,7 +86,12 @@ export default async function ExposuresPage() {
     actual_return_date: i.actual_return_date ?? null,
     expected_return_date: i.expected_return_date ?? null,
     status: i.status ?? null,
-    activity_type: i.activity_type ?? "training",
+    activity_type: i.activity_type ?? null,
+    injury_type: i.injury_type ?? null,
+    location: i.location ?? null,
+    osiics_code: i.osiics_code ?? null,
+    description: i.description ?? null,
+    case_category: i.case_category ?? null,
   }));
 
   return (
@@ -85,11 +103,11 @@ export default async function ExposuresPage() {
             <div className="flex items-center gap-2">
               <span className="w-2.5 h-2.5 rounded-full bg-sky-400 shadow-[0_0_8px_rgba(56,189,248,0.8)]" />
               <h1 className="text-2xl md:text-3xl font-black text-white tracking-tight flex items-center gap-2">
-                Експозиція та захворюваність
+                Експозиція та травматизм
               </h1>
             </div>
             <p className="text-xs text-slate-400 mt-1">
-              Реєстр людино-годин навантаження та епідеміологічний розрахунок травм на 1000 годин (UEFA / IOC)
+              Реєстр людино-годин навантаження та епідеміологічний розрахунок травматизму на 1000 годин (UEFA / IOC)
             </p>
           </div>
 

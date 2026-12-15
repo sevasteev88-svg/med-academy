@@ -767,7 +767,7 @@ export default async function PlayerDetailPage({ params, searchParams }: { param
                 </div>
               )}
 
-              {/* Індикатор оцінки ризику реінжурі */}
+              {/* Індикатор оцінки ризику реінжурі (враховує лише спортивні травми, без ГРВІ) */}
               <ReinjuryRiskWidget
                 playerName={`${player.last_name} ${player.first_name}`}
                 heightMeasurementsCount12m={heightMeasurementsCount12m}
@@ -777,8 +777,8 @@ export default async function PlayerDetailPage({ params, searchParams }: { param
                 acwr={playerAcwr}
                 wellnessDaysRecorded={distinctWellnessDays}
                 wellnessScore={latestWellnessScore}
-                reinjuryCount={injuryList.filter((i) => i.status === "closed").length}
-                hasActiveDiscomfort={activeInjuries.length > 0}
+                reinjuryCount={injuryList.filter((i) => i.status === "closed" && !isIllnessCase(i)).length}
+                hasActiveDiscomfort={activeInjuries.some((i) => !isIllnessCase(i))}
               />
 
               {/* Швидкі оглядові плашки статусів */}

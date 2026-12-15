@@ -144,7 +144,12 @@ ${formatRecord(data.maturation?.byPhase, GROWTH_PHASE_LABELS)}
 ${formatTeamStats(data.teamStats)}
 
 ### Показники на 1000 годин (експозиція):
-- Показники інцидентності на 1000 годин тренувань/матчів: відсутні (з'являться після задачі 4.2).
+- ${data.exposureMetrics?.placeholderNote || "Показники інцидентності на 1000 годин тренувань/матчів: відсутні."}
+${
+  data.illnessSummary && data.illnessSummary.totalIllnesses > 0
+    ? `\n### Захворювання (ГРВІ / лікарняні — окремий пул, НЕ включений у вибірку травм n = ${n}):\n- Загалом випадків захворювань: ${data.illnessSummary.totalIllnesses} (${data.illnessSummary.totalDaysMissed} дн. простою).\n- Не змішуй ці захворювання з аналізом механізмів травм чи фаз росту (PHV).`
+    : ""
+}
 
 ## Формат звіту:
 

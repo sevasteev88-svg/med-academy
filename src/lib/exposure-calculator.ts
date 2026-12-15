@@ -14,6 +14,7 @@
  */
 
 import { calculateTimeLossDays } from "./uefa-severity.ts";
+import { isIllnessCase } from "./dictionaries.ts";
 
 export const INSUFFICIENT_EXPOSURE_DATA_MSG = "Недостатньо даних про експозицію";
 
@@ -42,6 +43,11 @@ export interface RawInjuryItem {
   timeLossDays?: number | null;
   activity_type?: "training" | "match" | "other" | string | null;
   mechanism?: string | null;
+  case_category?: string | null;
+  injury_type?: string | null;
+  location?: string | null;
+  osiics_code?: string | null;
+  description?: string | null;
 }
 
 export interface ExposurePeriodFilter {
@@ -58,9 +64,16 @@ export interface ExposureMetricsResult {
   totalInjuries: number;
   trainingInjuries: number;
   matchInjuries: number;
+  nonSportInjuries: number;
+  illnessCount: number;
   totalTimeLossDays: number;
   trainingTimeLossDays: number;
   matchTimeLossDays: number;
+  nonSportTimeLossDays: number;
+  illnessTimeLossDays: number;
+  injuriesOutsideExposureRange: number;
+  earliestExposureDate: string | null;
+  latestExposureDate: string | null;
   overallIncidence: number | null;
   trainingIncidence: number | null;
   matchIncidence: number | null;
@@ -181,11 +194,21 @@ export function calculateExposureMetrics(
     return true;
   });
 
-  // 3. Підсумок експозиції за категоріями
+  // 3. Підсумок експозиції за категоріями та діапазон дат
   let trainingExposureHours = 0;
   let matchExposureHours = 0;
+  let earliestExposureDate: string | null = null;
+  let latestExposureDate: string | null = null;
 
   for (const exp of filteredExposures) {
+    if (exp.date) {
+      if (!earliestExposureDate || exp.date < earliestExposureDate) {
+        earliestExposureDate = exp.date;
+      }
+      if (!latestExposureDate || exp.date > latestExposureDate) {
+        latestExposureDate = exp.date;
+      }
+    }
     const pCount = exp.players_count ?? 1;
     const hrs = calculateExposureHours(exp.minutes, pCount);
     const sessionType = exp.type === "match" || exp.exposure_type === "match" ? "match" : "training";
@@ -201,27 +224,57 @@ export function calculateExposureMetrics(
   trainingExposureHours = Math.round(trainingExposureHours * 100) / 100;
   matchExposureHours = Math.round(matchExposureHours * 100) / 100;
 
-  // 4. Підсумок травм та днів простою за категоріями
+  // 4. Підсумок травм, захворювань та днів простою за категоріями
   const referenceDate = filter?.referenceDate ?? new Date();
   let trainingInjuries = 0;
   let matchInjuries = 0;
+  let nonSportInjuries = 0;
+  let illnessCount = 0;
   let trainingTimeLossDays = 0;
   let matchTimeLossDays = 0;
+  let nonSportTimeLossDays = 0;
+  let illnessTimeLossDays = 0;
+  let injuriesOutsideExposureRange = 0;
 
   for (const inj of filteredInjuries) {
-    const act = inj.activity_type;
     const lossDays = resolveInjuryTimeLossDays(inj, referenceDate);
+
+    // Захворювання (ГРВІ, інфекції, лікарняні) не входять в інцидентність на 1000 год (стандарт UEFA/IOC)
+    if (isIllnessCase(inj)) {
+      illnessCount++;
+      illnessTimeLossDays += lossDays;
+      continue;
+    }
+
+    const act = inj.activity_type;
+    if (act === "other") {
+      // Побутові / позаполеві травми обліковуються окремо і не псують тренувальний травматизм
+      nonSportInjuries++;
+      nonSportTimeLossDays += lossDays;
+      continue;
+    }
+
+    const injDate = inj.date_of_injury ?? inj.dateOfInjury;
+    if (
+      earliestExposureDate &&
+      latestExposureDate &&
+      injDate &&
+      (injDate < earliestExposureDate || injDate > latestExposureDate)
+    ) {
+      injuriesOutsideExposureRange++;
+    }
+
     if (act === "match") {
       matchInjuries++;
       matchTimeLossDays += lossDays;
     } else {
-      // За замовчуванням або якщо явно training/інше
+      // Тренувальна травма (за замовчуванням для зворотної сумісності)
       trainingInjuries++;
       trainingTimeLossDays += lossDays;
     }
   }
 
-  const totalInjuries = filteredInjuries.length;
+  const totalInjuries = trainingInjuries + matchInjuries;
   const totalTimeLossDays = trainingTimeLossDays + matchTimeLossDays;
 
   // 5. Розрахунок інцидентності та Injury Burden
@@ -242,9 +295,16 @@ export function calculateExposureMetrics(
     totalInjuries,
     trainingInjuries,
     matchInjuries,
+    nonSportInjuries,
+    illnessCount,
     totalTimeLossDays,
     trainingTimeLossDays,
     matchTimeLossDays,
+    nonSportTimeLossDays,
+    illnessTimeLossDays,
+    injuriesOutsideExposureRange,
+    earliestExposureDate,
+    latestExposureDate,
     overallIncidence,
     trainingIncidence,
     matchIncidence,

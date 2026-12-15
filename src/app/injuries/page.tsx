@@ -11,6 +11,7 @@ import {
   formatInjuryType,
   formatMedicalCaseType,
   formatMedicalCaseLocation,
+  isIllnessCase,
   formatPosition,
   daysSince,
   vasColor,
@@ -92,11 +93,16 @@ function PlayerInjuryCard({ group, zone }: { group: PlayerInjuryGroup; zone: "re
               {p?.teams?.name ?? "—"}
             </span>
           </div>
-          <div className="text-xs text-slate-400 truncate mt-0.5">
+          <div className="text-xs text-slate-400 truncate mt-0.5 flex items-center gap-1.5 flex-wrap">
+            {isIllnessCase(inj) && (
+              <span className="text-[9px] px-1.5 py-0.5 rounded bg-cyan-500/15 text-cyan-300 border border-cyan-500/30 font-semibold">
+                🤒 Захворювання
+              </span>
+            )}
             <span className="text-slate-200 font-medium">{formatMedicalCaseType(inj)}</span> ·{" "}
             <span>{formatMedicalCaseLocation(inj)}</span>
             {inj.status !== "closed" && (
-              <span className="text-sky-400/80 font-mono ml-1">· {daysSince(inj.date_of_injury)} дн.</span>
+              <span className="text-sky-400/80 font-mono">· {daysSince(inj.date_of_injury)} дн.</span>
             )}
           </div>
           {codes.length > 0 && (
@@ -184,6 +190,11 @@ function PlayerInjuryCard({ group, zone }: { group: PlayerInjuryGroup; zone: "re
               <div className="min-w-0">
                 <div className="flex items-center gap-2">
                   <span className="text-xs font-mono font-bold text-slate-400">#{idx + 1}</span>
+                  {isIllnessCase(inj) && (
+                    <span className="text-[9px] px-1.5 py-0.2 rounded bg-cyan-500/15 text-cyan-300 border border-cyan-500/30 font-semibold">
+                      🤒 Захворювання
+                    </span>
+                  )}
                   <span className="text-xs font-bold text-white group-hover:text-sky-300 transition-colors truncate">
                     {formatMedicalCaseType(inj)} — {formatMedicalCaseLocation(inj)}
                   </span>
@@ -244,11 +255,12 @@ function ZoneLabel({ color, children }: { color: string; children: React.ReactNo
 export default async function InjuriesListPage({
   searchParams,
 }: {
-  searchParams?: Promise<{ status?: string; team?: string }>;
+  searchParams?: Promise<{ status?: string; team?: string; category?: string }>;
 }) {
   const resolvedParams = searchParams ? await searchParams : {};
   const statusFilter = resolvedParams?.status || "all";
   const teamFilter = resolvedParams?.team || "all";
+  const categoryFilter = resolvedParams?.category || "all";
 
   const [supabase, currentUser] = await Promise.all([
     createClient(),
@@ -258,7 +270,7 @@ export default async function InjuriesListPage({
   let query = supabase
     .from("injuries")
     .select(`
-      id, club_id, player_id, injury_type, location, status, vas_score,
+      id, club_id, player_id, case_category, injury_type, location, status, vas_score,
       date_of_injury, days_missed, osiics_code, description,
       munich_type, bamic_code, mlgr_code,
       players ( id, first_name, last_name, position, team_id, teams ( name ) )
@@ -269,7 +281,25 @@ export default async function InjuriesListPage({
     query = query.eq("club_id", currentUser.clubId);
   }
 
-  const { data: rawInjuries, error } = await query;
+  let { data: rawInjuries, error } = await query;
+
+  if (error && error.message?.includes("case_category")) {
+    let fallbackQuery = supabase
+      .from("injuries")
+      .select(`
+        id, club_id, player_id, injury_type, location, status, vas_score,
+        date_of_injury, days_missed, osiics_code, description,
+        munich_type, bamic_code, mlgr_code,
+        players ( id, first_name, last_name, position, team_id, teams ( name ) )
+      `)
+      .order("date_of_injury", { ascending: false });
+    if (currentUser?.clubId) {
+      fallbackQuery = fallbackQuery.eq("club_id", currentUser.clubId);
+    }
+    const fbRes = await fallbackQuery;
+    rawInjuries = fbRes.data as any;
+    error = fbRes.error;
+  }
 
   if (error) {
     console.error("[injuries/page] query error:", error.message);
@@ -286,7 +316,7 @@ export default async function InjuriesListPage({
     );
   }
 
-  const injuries = (rawInjuries ?? []).filter((inj: any) => {
+  const accessibleInjuries = (rawInjuries ?? []).filter((inj: any) => {
     const playerTeamId = inj.players?.team_id || null;
     if (currentUser && !canUserAccessTeam(currentUser, playerTeamId)) {
       return false;
@@ -294,6 +324,16 @@ export default async function InjuriesListPage({
     if (teamFilter !== "all" && playerTeamId !== teamFilter) {
       return false;
     }
+    return true;
+  });
+
+  const allCount = accessibleInjuries.length;
+  const injuryCount = accessibleInjuries.filter((i: any) => !isIllnessCase(i)).length;
+  const illnessCount = accessibleInjuries.filter((i: any) => isIllnessCase(i)).length;
+
+  const injuries = accessibleInjuries.filter((inj: any) => {
+    if (categoryFilter === "injury") return !isIllnessCase(inj);
+    if (categoryFilter === "illness") return isIllnessCase(inj);
     return true;
   });
 
@@ -310,10 +350,29 @@ export default async function InjuriesListPage({
   const showRehab = statusFilter === "all" || statusFilter === "rehabilitation";
   const showClosed = statusFilter === "all" || statusFilter === "closed";
 
-  const buildFilterHref = (nextStatus: string) => {
+  const buildFilterHref = (nextStatus: string, nextCategory: string = categoryFilter) => {
     const params = new URLSearchParams();
-    if (nextStatus !== "all" && nextStatus !== statusFilter) {
-      params.set("status", nextStatus);
+    const resolvedStatus = nextStatus === statusFilter && nextCategory === categoryFilter ? "all" : nextStatus;
+    if (resolvedStatus !== "all") {
+      params.set("status", resolvedStatus);
+    }
+    if (nextCategory !== "all") {
+      params.set("category", nextCategory);
+    }
+    if (teamFilter !== "all") {
+      params.set("team", teamFilter);
+    }
+    const qs = params.toString();
+    return qs ? `/injuries?${qs}` : "/injuries";
+  };
+
+  const buildCategoryHref = (nextCategory: string) => {
+    const params = new URLSearchParams();
+    if (statusFilter !== "all") {
+      params.set("status", statusFilter);
+    }
+    if (nextCategory !== "all") {
+      params.set("category", nextCategory);
     }
     if (teamFilter !== "all") {
       params.set("team", teamFilter);
@@ -359,6 +418,28 @@ export default async function InjuriesListPage({
         </header>
 
         {/* Статистичні плашки (KPI з інтерактивною фільтрацією) */}
+        <div className="flex items-center gap-2 flex-wrap">
+          {[
+            { key: "all", label: `Усі випадки (${allCount})` },
+            { key: "injury", label: `🩹 Травми (${injuryCount})` },
+            { key: "illness", label: `🤒 Захворювання / ГРВІ (${illnessCount})` },
+          ].map((tab) => (
+            <Link
+              key={tab.key}
+              href={buildCategoryHref(tab.key)}
+              className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold border transition ${
+                categoryFilter === tab.key
+                  ? tab.key === "illness"
+                    ? "bg-cyan-500/20 text-cyan-200 border-cyan-500/40"
+                    : "bg-sky-600 text-white border-sky-500"
+                  : "bg-slate-900/60 text-slate-400 hover:text-white border-slate-800"
+              }`}
+            >
+              {tab.label}
+            </Link>
+          ))}
+        </div>
+
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
           <Link
             href={buildFilterHref("active")}

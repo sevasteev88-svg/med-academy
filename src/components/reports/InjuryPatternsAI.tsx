@@ -40,6 +40,11 @@ export type PatternsSummary = {
     trainingBurdenDisplayLabel: string;
     matchBurdenDisplayLabel: string;
   };
+  illnessSummary?: {
+    totalIllnesses: number;
+    totalDaysMissed: number;
+    byTeam: Array<{ teamName: string; count: number }>;
+  };
 };
 
 export type AggregatedPatternsData = {
@@ -76,6 +81,11 @@ export type AggregatedPatternsData = {
     hasData: boolean;
     hours1000Rate: number | null;
     placeholderNote: string;
+  };
+  illnessSummary?: {
+    totalIllnesses: number;
+    totalDaysMissed: number;
+    byTeam: Array<{ teamName: string; count: number }>;
   };
 };
 
@@ -240,6 +250,23 @@ export default function InjuryPatternsAI({
       </div>
 
       {/* Розбивка по категоріях */}
+      {summary.illnessSummary && summary.illnessSummary.totalIllnesses > 0 && (
+        <div className="p-3.5 rounded-xl bg-cyan-950/25 border border-cyan-500/25 flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div className="flex items-center gap-2 text-cyan-200">
+            <span>🤒</span>
+            <span>
+              <strong>Захворювання / ГРВІ ({summary.illnessSummary.totalIllnesses} вип. · {summary.illnessSummary.totalDaysMissed} дн. простою)</strong>{" "}
+              виключені з вибірки травм та кореляції з фазами росту (PHV).
+            </span>
+          </div>
+          {summary.illnessSummary.byTeam.length > 0 && (
+            <span className="text-[11px] text-cyan-300/80 font-mono">
+              {summary.illnessSummary.byTeam.map((t) => `${t.teamName}: ${t.count}`).join(" · ")}
+            </span>
+          )}
+        </div>
+      )}
+
       {!noData && (
         <div className="grid gap-4 md:grid-cols-2">
           <BreakdownCard

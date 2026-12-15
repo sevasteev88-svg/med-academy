@@ -134,13 +134,18 @@ export async function syncOfflineBatchAction(
           }
 
           // Новий запис травми
-          await supabase.from("injuries").insert({
+          const insertRecord = {
             ...payload,
             id: injuryId,
             club_id: user.clubId,
             created_at: item.client_timestamp,
             updated_at: item.client_timestamp,
-          });
+          };
+          const { error: offlineInjErr } = await supabase.from("injuries").insert(insertRecord);
+          if (offlineInjErr && offlineInjErr.message?.includes("case_category")) {
+            const { case_category: _omit, ...fallbackRecord } = insertRecord;
+            await supabase.from("injuries").insert(fallbackRecord);
+          }
 
           await logAudit({
             action: "create_injury",

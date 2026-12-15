@@ -24,7 +24,69 @@ import {
   Filter,
   CheckCircle2,
   AlertCircle,
+  AlertTriangle,
 } from "lucide-react";
+
+type PeriodPreset = "week" | "month" | "quarter" | "season" | "year" | "all" | "custom";
+
+function toIsoDate(d: Date): string {
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${y}-${m}-${day}`;
+}
+
+function getPresetDateRange(preset: Exclude<PeriodPreset, "custom">, now: Date = new Date()): {
+  startDate: string;
+  endDate: string;
+} {
+  const year = now.getFullYear();
+  const month = now.getMonth(); // 0-indexed
+
+  if (preset === "week") {
+    const day = now.getDay(); // 0 = Sun, 1 = Mon
+    const diffToMon = day === 0 ? -6 : 1 - day;
+    const monday = new Date(year, month, now.getDate() + diffToMon);
+    const sunday = new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + 6);
+    return { startDate: toIsoDate(monday), endDate: toIsoDate(sunday) };
+  }
+
+  if (preset === "month") {
+    const start = new Date(year, month, 1);
+    const end = new Date(year, month + 1, 0);
+    return { startDate: toIsoDate(start), endDate: toIsoDate(end) };
+  }
+
+  if (preset === "quarter") {
+    const qStartMonth = Math.floor(month / 3) * 3;
+    const start = new Date(year, qStartMonth, 1);
+    const end = new Date(year, qStartMonth + 3, 0);
+    return { startDate: toIsoDate(start), endDate: toIsoDate(end) };
+  }
+
+  if (preset === "season") {
+    // Футбольний сезон: 1 серпня — 30 червня
+    const seasonStartYear = month >= 7 ? year : year - 1;
+    const start = new Date(seasonStartYear, 7, 1);
+    const end = new Date(seasonStartYear + 1, 5, 30);
+    return { startDate: toIsoDate(start), endDate: toIsoDate(end) };
+  }
+
+  if (preset === "year") {
+    return { startDate: `${year}-01-01`, endDate: `${year}-12-31` };
+  }
+
+  return { startDate: "", endDate: "" };
+}
+
+const PERIOD_PRESETS: Array<{ id: Exclude<PeriodPreset, "custom">; label: string }> = [
+  { id: "week", label: "Тиждень" },
+  { id: "month", label: "Місяць" },
+  { id: "quarter", label: "Квартал" },
+  { id: "season", label: "Сезон" },
+  { id: "year", label: "Рік" },
+  { id: "all", label: "Весь час" },
+];
 
 export type TeamItem = {
   id: string;
@@ -51,7 +113,15 @@ type Props = {
     id: string;
     team_id: string | null;
     date_of_injury: string;
+    actual_return_date?: string | null;
+    expected_return_date?: string | null;
+    status?: string | null;
     activity_type?: string | null;
+    case_category?: string | null;
+    injury_type?: string | null;
+    location?: string | null;
+    osiics_code?: string | null;
+    description?: string | null;
   }>;
 };
 
@@ -82,10 +152,19 @@ export default function ExposuresManager({
     Array<{ enabled: boolean; date: string; dayName: string; type: "training" | "match"; minutes: number; playersCount: number }>
   >([]);
 
-  // Filters
+  // Filters (за замовчуванням — поточний місяць)
+  const initialMonthRange = useMemo(() => getPresetDateRange("month"), []);
   const [filterTeam, setFilterTeam] = useState<string>("all");
-  const [filterStartDate, setFilterStartDate] = useState<string>("");
-  const [filterEndDate, setFilterEndDate] = useState<string>("");
+  const [activePreset, setActivePreset] = useState<PeriodPreset>("month");
+  const [filterStartDate, setFilterStartDate] = useState<string>(initialMonthRange.startDate);
+  const [filterEndDate, setFilterEndDate] = useState<string>(initialMonthRange.endDate);
+
+  function applyPreset(preset: Exclude<PeriodPreset, "custom">) {
+    const range = getPresetDateRange(preset);
+    setActivePreset(preset);
+    setFilterStartDate(range.startDate);
+    setFilterEndDate(range.endDate);
+  }
 
   // When team changes in single mode, adjust players count default
   function handleTeamChange(newId: string) {
@@ -255,7 +334,68 @@ export default function ExposuresManager({
 
   return (
     <div className="space-y-6">
-      {/* KPI Cards: Експозиція, захворюваність та тягар травм (Injury Burden) */}
+      {/* Панель вибору періоду та команди (єдина для KPI та реєстру) */}
+      <div className="bg-slate-900/60 backdrop-blur-md border border-sky-500/15 rounded-2xl p-3.5 md:p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+        <div className="flex items-center gap-1.5 flex-wrap">
+          <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400 mr-1 flex items-center gap-1.5">
+            <Calendar size={13} className="text-sky-400" />
+            <span>Період:</span>
+          </span>
+          {PERIOD_PRESETS.map((preset) => (
+            <button
+              key={preset.id}
+              type="button"
+              onClick={() => applyPreset(preset.id)}
+              className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition ${
+                activePreset === preset.id
+                  ? "bg-sky-600 text-white shadow-sm shadow-sky-600/30"
+                  : "bg-slate-950/70 text-slate-400 hover:text-white border border-slate-800"
+              }`}
+            >
+              {preset.label}
+            </button>
+          ))}
+        </div>
+
+        <div className="flex items-center gap-2 flex-wrap">
+          <select
+            value={filterTeam}
+            onChange={(e) => setFilterTeam(e.target.value)}
+            className="bg-slate-950/80 border border-sky-500/20 rounded-xl px-2.5 py-1.5 text-xs text-white"
+          >
+            <option value="all">Усі команди</option>
+            {teams.map((t) => (
+              <option key={t.id} value={t.id}>
+                {t.name}
+              </option>
+            ))}
+          </select>
+
+          <input
+            type="date"
+            aria-label="Від дати"
+            value={filterStartDate}
+            onChange={(e) => {
+              setActivePreset("custom");
+              setFilterStartDate(e.target.value);
+            }}
+            className="bg-slate-950/80 border border-sky-500/20 rounded-xl px-2.5 py-1.5 text-xs text-white"
+          />
+          <span className="text-slate-600 text-xs">—</span>
+          <input
+            type="date"
+            aria-label="До дати"
+            value={filterEndDate}
+            onChange={(e) => {
+              setActivePreset("custom");
+              setFilterEndDate(e.target.value);
+            }}
+            className="bg-slate-950/80 border border-sky-500/20 rounded-xl px-2.5 py-1.5 text-xs text-white"
+          />
+        </div>
+      </div>
+
+      {/* KPI Cards: Експозиція, травматизм та тягар травм (Injury Burden) */}
       <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-3.5">
         <div className="bg-slate-900/60 backdrop-blur-md border border-sky-500/15 rounded-2xl p-4">
           <div className="text-[10px] uppercase font-mono tracking-wider text-slate-400 mb-1">
@@ -303,7 +443,7 @@ export default function ExposuresManager({
           currentMetrics.hasSufficientData ? "border-amber-500/30" : "border-slate-800"
         }`}>
           <div className="text-[10px] uppercase font-mono tracking-wider text-amber-400 mb-1 font-bold">
-            Захворюваність (на 1000 год)
+            Травматизм (на 1000 год)
           </div>
           <div className="text-xl md:text-2xl font-black font-mono text-white truncate">
             {currentMetrics.hasSufficientData && currentMetrics.overallIncidence != null ? (
@@ -339,6 +479,54 @@ export default function ExposuresManager({
           </div>
         </div>
       </div>
+
+      {/* Окремий облік захворювань та позаполевих травм (UEFA / IOC) */}
+      {(currentMetrics.illnessCount > 0 || currentMetrics.nonSportInjuries > 0) && (
+        <div className="bg-slate-900/50 border border-cyan-500/20 rounded-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+          <span className="text-slate-300 font-medium">
+            Окремо від спортивного травматизму (стандарт UEFA / IOC):
+          </span>
+          <div className="flex flex-wrap items-center gap-2">
+            {currentMetrics.illnessCount > 0 && (
+              <span className="px-2.5 py-1 rounded-xl bg-cyan-500/10 text-cyan-300 border border-cyan-500/25 font-semibold">
+                🤒 Захворювання / ГРВІ: {currentMetrics.illnessCount} вип. · {currentMetrics.illnessTimeLossDays} дн. простою
+              </span>
+            )}
+            {currentMetrics.nonSportInjuries > 0 && (
+              <span className="px-2.5 py-1 rounded-xl bg-slate-800/80 text-slate-300 border border-slate-700 font-semibold">
+                🏠 Поза полем (побут): {currentMetrics.nonSportInjuries} травм · {currentMetrics.nonSportTimeLossDays} дн. простою
+              </span>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Попередження про травми поза датами введеної експозиції */}
+      {currentMetrics.injuriesOutsideExposureRange > 0 &&
+        currentMetrics.earliestExposureDate &&
+        currentMetrics.latestExposureDate && (
+          <div className="bg-amber-950/30 border border-amber-500/35 rounded-2xl px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
+            <div className="flex items-start sm:items-center gap-2.5 text-amber-200">
+              <AlertTriangle size={16} className="text-amber-400 shrink-0 mt-0.5 sm:mt-0" />
+              <span>
+                Увага: <strong>{currentMetrics.injuriesOutsideExposureRange}</strong> травм у вибраному періоді відбулися поза датами обліку експозиції (
+                <span className="font-mono">{currentMetrics.earliestExposureDate}</span> —{" "}
+                <span className="font-mono">{currentMetrics.latestExposureDate}</span>), що може штучно завищувати індекс.
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setActivePreset("custom");
+                setFilterStartDate(currentMetrics.earliestExposureDate!);
+                setFilterEndDate(currentMetrics.latestExposureDate!);
+              }}
+              className="px-3 py-1.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 text-amber-200 border border-amber-500/40 font-semibold shrink-0 transition"
+            >
+              Обмежити періодом експозиції
+            </button>
+          </div>
+        )}
 
       {/* Mode Switcher: Одиночний ввід vs Масовий ввід (Тиждень) */}
       <div className="flex items-center justify-between gap-3 border-b border-sky-500/15 pb-3">
@@ -716,7 +904,10 @@ export default function ExposuresManager({
               type="date"
               placeholder="Від дати"
               value={filterStartDate}
-              onChange={(e) => setFilterStartDate(e.target.value)}
+              onChange={(e) => {
+                setActivePreset("custom");
+                setFilterStartDate(e.target.value);
+              }}
               className="bg-slate-950/80 border border-sky-500/20 rounded-xl px-2.5 py-1.5 text-xs text-white"
             />
             <span className="text-slate-600 text-xs">—</span>
@@ -724,7 +915,10 @@ export default function ExposuresManager({
               type="date"
               placeholder="До дати"
               value={filterEndDate}
-              onChange={(e) => setFilterEndDate(e.target.value)}
+              onChange={(e) => {
+                setActivePreset("custom");
+                setFilterEndDate(e.target.value);
+              }}
               className="bg-slate-950/80 border border-sky-500/20 rounded-xl px-2.5 py-1.5 text-xs text-white"
             />
 
@@ -733,8 +927,7 @@ export default function ExposuresManager({
                 type="button"
                 onClick={() => {
                   setFilterTeam("all");
-                  setFilterStartDate("");
-                  setFilterEndDate("");
+                  applyPreset("all");
                 }}
                 className="text-[11px] text-slate-400 hover:text-white px-2 py-1"
               >

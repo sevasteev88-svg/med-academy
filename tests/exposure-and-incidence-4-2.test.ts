@@ -234,4 +234,69 @@ describe("4.2 Експозиція та захворюваність (травм
       assert.strictEqual(res.matchBurdenDisplayLabel, INSUFFICIENT_EXPOSURE_DATA_MSG);
     });
   });
+
+  describe("7. Розділення травм, захворювань (ГРВІ) та побутових травм (UEFA / IOC)", () => {
+    it("виключає захворювання з травматизму та Injury Burden, рахуючи їх окремо", () => {
+      const exposures: RawExposureItem[] = [
+        { date: "2026-12-05", team_id: "t1", type: "training", minutes: 90, players_count: 20 }, // 30 год
+        { date: "2026-12-15", team_id: "t1", type: "training", minutes: 90, players_count: 17 }, // 25.5 год -> разом 55.5 год
+      ];
+
+      const records: RawInjuryItem[] = [
+        // 4 реальні спортивні травми на тренуванні (10 дн. простою)
+        { date_of_injury: "2026-12-06", actual_return_date: "2026-12-08", status: "closed", team_id: "t1", activity_type: "training", case_category: "injury", injury_type: "muscular", location: "thigh" },
+        { date_of_injury: "2026-12-07", actual_return_date: "2026-12-10", status: "closed", team_id: "t1", activity_type: "training", case_category: "injury", injury_type: "ligament", location: "ankle" },
+        { date_of_injury: "2026-12-09", actual_return_date: "2026-12-12", status: "closed", team_id: "t1", activity_type: "training", injury_type: "contusion", location: "knee" },
+        { date_of_injury: "2026-12-10", actual_return_date: "2026-12-12", status: "closed", team_id: "t1", activity_type: "training", case_category: "injury", injury_type: "other", location: "other" }, // explicit injury override
+        // 3 захворювання різними способами кодування (разом 15 дн. простою)
+        { date_of_injury: "2026-12-06", actual_return_date: "2026-12-11", status: "closed", team_id: "t1", activity_type: "training", case_category: "illness" },
+        { date_of_injury: "2026-12-08", actual_return_date: "2026-12-13", status: "closed", team_id: "t1", osiics_code: "INFC" },
+        { date_of_injury: "2026-12-11", actual_return_date: "2026-12-16", status: "closed", team_id: "t1", injury_type: "other", location: "other", description: "ГРВІ / Простуда" },
+      ];
+
+      const res = calculateExposureMetrics(exposures, records, { teamId: "t1" });
+
+      assert.strictEqual(res.totalExposureHours, 55.5);
+      // Тільки 4 травми, а не 7!
+      assert.strictEqual(res.totalInjuries, 4);
+      assert.strictEqual(res.trainingInjuries, 4);
+      // 2 + 3 + 3 + 2 = 10 днів простою від травм
+      assert.strictEqual(res.totalTimeLossDays, 10);
+      // Інцидентність: (4 / 55.5) * 1000 = 72.1
+      assert.strictEqual(res.overallIncidence, 72.1);
+      // Burden: (10 / 55.5) * 1000 = 180.2
+      assert.strictEqual(res.overallBurden, 180.2);
+
+      // Захворювання окремо: 3 випадки, 5 + 5 + 5 = 15 днів простою
+      assert.strictEqual(res.illnessCount, 3);
+      assert.strictEqual(res.illnessTimeLossDays, 15);
+      assert.strictEqual(res.injuriesOutsideExposureRange, 0);
+    });
+
+    it("не включає побутові травми (activity_type='other') в тренувальний травматизм і фіксує травми поза періодом експозиції", () => {
+      const exposures: RawExposureItem[] = [
+        { date: "2026-12-05", team_id: "t1", type: "training", minutes: 60, players_count: 20 }, // 20 год
+        { date: "2026-12-15", team_id: "t1", type: "training", minutes: 60, players_count: 20 }, // 20 год
+      ];
+
+      const records: RawInjuryItem[] = [
+        // В межах періоду експозиції
+        { date_of_injury: "2026-12-10", actual_return_date: "2026-12-14", status: "closed", team_id: "t1", activity_type: "training", case_category: "injury" },
+        // Поза періодом експозиції (до 2026-12-05)
+        { date_of_injury: "2026-11-20", actual_return_date: "2026-11-25", status: "closed", team_id: "t1", activity_type: "training", case_category: "injury" },
+        // Побутова травма поза полем
+        { date_of_injury: "2026-12-08", actual_return_date: "2026-12-15", status: "closed", team_id: "t1", activity_type: "other", case_category: "injury" },
+      ];
+
+      const res = calculateExposureMetrics(exposures, records, { teamId: "t1" });
+
+      assert.strictEqual(res.totalInjuries, 2);
+      assert.strictEqual(res.trainingInjuries, 2);
+      assert.strictEqual(res.nonSportInjuries, 1);
+      assert.strictEqual(res.nonSportTimeLossDays, 7);
+      assert.strictEqual(res.earliestExposureDate, "2026-12-05");
+      assert.strictEqual(res.latestExposureDate, "2026-12-15");
+      assert.strictEqual(res.injuriesOutsideExposureRange, 1);
+    });
+  });
 });

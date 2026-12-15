@@ -320,7 +320,13 @@ export function formatLocation(location?: string | null): string {
   return LOCATION_UA[location.toLowerCase()] ?? "Інше";
 }
 
+export const CASE_CATEGORY_UA: Record<string, string> = {
+  injury: "Травма",
+  illness: "Захворювання",
+};
+
 export type MedicalCaseLabelInput = {
+  case_category?: string | null;
   injury_type?: string | null;
   location?: string | null;
   osiics_code?: string | null;
@@ -335,6 +341,8 @@ const COLD_ARVI_DESC_REGEX =
 
 export function isIllnessCase(record?: MedicalCaseLabelInput | null): boolean {
   if (!record) return false;
+  if (record.case_category === "illness") return true;
+  if (record.case_category === "injury") return false;
   const code = (record.osiics_code || "").trim().toUpperCase();
   if (code === "INFC") return true;
   if (record.injury_type === "other" && record.location === "other") return true;
@@ -346,6 +354,15 @@ export function isIllnessCase(record?: MedicalCaseLabelInput | null): boolean {
     return true;
   }
   return false;
+}
+
+export function getMedicalCaseCategory(record?: MedicalCaseLabelInput | null): "injury" | "illness" {
+  return isIllnessCase(record) ? "illness" : "injury";
+}
+
+export function formatCaseCategory(category?: string | null): string {
+  if (!category) return "Травма";
+  return CASE_CATEGORY_UA[category.toLowerCase()] ?? "Травма";
 }
 
 export function formatMedicalCaseType(record?: MedicalCaseLabelInput | null): string {
