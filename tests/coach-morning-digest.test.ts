@@ -5,6 +5,7 @@ import path from "node:path";
 import {
   buildCoachMorningDigest,
   mergeCoachDigestWellnessEntry,
+  type DigestMedicalCase,
   type DigestWellnessRecord,
 } from "../src/lib/coach-telegram-digest.ts";
 
@@ -282,5 +283,216 @@ describe("Ранковий звіт тренера у Telegram (Morning Digest)"
     assert.match(serverSrc, /export async function sendClubMedicalMorningDigestInternal/);
     assert.match(serverSrc, /getClubMedicalTelegramConfig/);
     assert.match(serverSrc, /deliveredKeys\?\.has\(dedupKey\)/);
+  });
+
+  it("виводить окремий блок «Лазарет / Реабілітація» для всіх травмованих і хворих, не дублює та не відносить їх до готових чи не заповнили", () => {
+    const teamPlayers = [
+      { id: "p-golovanchuk", first_name: "Максим", last_name: "Голованчук" },
+      { id: "p-guboglo", first_name: "Тимофій", last_name: "Губогло" },
+      { id: "p-dudko", first_name: "Влад", last_name: "Дудко" },
+      { id: "p-rehab", first_name: "Денис", last_name: "Кузьмічов" },
+      { id: "p-closed", first_name: "Єгор", last_name: "Пила" },
+      { id: "p-eremenko", first_name: "Роман", last_name: "Єременко" },
+      { id: "p-ok", first_name: "Тимур", last_name: "Шевцов" },
+      { id: "p-pending", first_name: "Артур", last_name: "Бабілов" },
+    ];
+
+    const wellnessMap = new Map<string, DigestWellnessRecord>([
+      // Голованчук у лазареті І заповнив сьогодні анкету зі скаргами
+      [
+        "p-golovanchuk",
+        {
+          player_id: "p-golovanchuk",
+          sleep_quality: 4,
+          fatigue: 3,
+          soreness: 4,
+          pain: false,
+          illness: true,
+          body_temperature: "36.6",
+          illness_symptoms: ["cough", "weakness"],
+          comment: "Секретний коментар для лікаря",
+          source: "player",
+        },
+      ],
+      // Дудко у лазареті І заповнив анкету без скарг — не має потрапити до "Готових"
+      [
+        "p-dudko",
+        {
+          player_id: "p-dudko",
+          sleep_quality: 5,
+          fatigue: 5,
+          soreness: 5,
+          pain: false,
+          illness: false,
+          source: "player",
+        },
+      ],
+      // Пила має лише закриту травму та нормальну анкету -> має потрапити в "Готові"
+      [
+        "p-closed",
+        {
+          player_id: "p-closed",
+          sleep_quality: 5,
+          fatigue: 5,
+          soreness: 5,
+          pain: false,
+          illness: false,
+          source: "player",
+        },
+      ],
+      // Єременко НЕ у лазареті, але вказав біль у сьогоднішній анкеті -> жовта зона
+      [
+        "p-eremenko",
+        {
+          player_id: "p-eremenko",
+          sleep_quality: 4,
+          fatigue: 2,
+          soreness: 4,
+          pain: true,
+          pain_vas: 4,
+          pain_locations: ["thigh_posterior"],
+          pain_symptoms: ["stiffness"],
+        },
+      ],
+      // Шевцов здоровий
+      [
+        "p-ok",
+        {
+          player_id: "p-ok",
+          sleep_quality: 5,
+          fatigue: 5,
+          soreness: 5,
+          pain: false,
+          illness: false,
+        },
+      ],
+    ]);
+
+    const activeInjuriesMap = new Map<string, DigestMedicalCase[]>([
+      [
+        "p-rehab",
+        [
+          {
+            id: "inj-rehab",
+            player_id: "p-rehab",
+            status: "rehabilitation",
+            injury_type: "ligament",
+            location: "knee",
+            date_of_injury: "2026-12-11",
+            description: "Секретний клінічний опис реабілітації",
+          },
+        ],
+      ],
+      [
+        "p-golovanchuk",
+        [
+          {
+            id: "inj-golov",
+            player_id: "p-golovanchuk",
+            status: "active",
+            case_category: "illness",
+            injury_type: "other",
+            location: "other",
+            osiics_code: "INFC",
+            date_of_injury: "2026-12-12",
+            description: "Приватний діагноз ГРВІ",
+          },
+        ],
+      ],
+      [
+        "p-guboglo",
+        [
+          {
+            id: "inj-gub",
+            player_id: "p-guboglo",
+            status: "active",
+            case_category: "illness",
+            injury_type: "other",
+            location: "other",
+            osiics_code: "INFC",
+            date_of_injury: "2026-12-16",
+          },
+        ],
+      ],
+      [
+        "p-dudko",
+        [
+          {
+            id: "inj-dudko",
+            player_id: "p-dudko",
+            status: "active",
+            injury_type: "ligament",
+            location: "knee",
+            date_of_injury: "2026-12-04",
+          },
+        ],
+      ],
+      [
+        "p-closed",
+        [
+          {
+            id: "inj-closed",
+            player_id: "p-closed",
+            status: "closed",
+            injury_type: "muscular",
+            location: "thigh",
+            date_of_injury: "2026-11-20",
+          },
+        ],
+      ],
+    ]);
+
+    const digest = buildCoachMorningDigest({
+      teamName: "ДЮСШ-11 U13",
+      dateStr: "2026-12-18",
+      players: teamPlayers,
+      wellnessMap,
+      activeInjuriesMap,
+    });
+
+    // Усі 4 відкриті кейси в блоці Лазарет / Реабілітація (active йдуть перед rehabilitation)
+    assert.equal(digest.medicalGroup.length, 4);
+    assert.deepEqual(
+      digest.medicalGroup.map((m) => m.name),
+      ["Голованчук М.", "Губогло Т.", "Дудко В.", "Кузьмічов Д."]
+    );
+    assert.equal(digest.medicalGroup[0].status, "active");
+    assert.equal(digest.medicalGroup[3].status, "rehabilitation");
+
+    // Голованчук не дублюється в redGroup; у нотатці є деталі анкети без секретного коментаря
+    assert.equal(digest.redGroup.length, 0);
+    assert.match(digest.medicalGroup[0].note, /🤒 Захворювання · ГРВІ \/ Застуда \(6 дн\.\)/);
+    assert.match(digest.medicalGroup[0].note, /анкета: нездужання \(t° 36\.6°C; кашель, слабкість\)/);
+    assert.match(digest.medicalGroup[1].note, /🤒 Захворювання · ГРВІ \/ Застуда \(2 дн\.\)/);
+    assert.match(digest.medicalGroup[2].note, /🩹 Зв'язки · Коліно \(14 дн\.\)/);
+    assert.match(digest.medicalGroup[3].note, /🏃 Реабілітація \(RTP\): Зв'язки · Коліно \(7 дн\.\)/);
+
+    // Губогло не заповнив анкету, але він у лазареті — НЕ потрапляє у pendingGroup
+    assert.deepEqual(digest.pendingGroup, ["Бабілов А."]);
+
+    // Дудко заповнив анкету без скарг, але він у лазареті — НЕ потрапляє у greenGroup
+    assert.deepEqual(digest.greenGroup, ["Пила Є.", "Шевцов Т."]);
+
+    // Єременко в жовтій зоні
+    assert.equal(digest.yellowGroup.length, 1);
+    assert.equal(digest.yellowGroup[0].name, "Єременко Р.");
+
+    // Перевірка HTML-розмітки блоку та відсутності витоку приватних текстів
+    assert.match(digest.htmlMessage, /🏥 <b>ЛАЗАРЕТ \/ РЕАБІЛІТАЦІЯ \(4\):<\/b>/);
+    assert.match(digest.htmlMessage, /🔴 <b>Обмеження за анкетою:<\/b> немає 🎉/);
+    assert.ok(!digest.htmlMessage.includes("Секретний коментар для лікаря"));
+    assert.ok(!digest.htmlMessage.includes("Секретний клінічний опис реабілітації"));
+    assert.ok(!digest.htmlMessage.includes("Приватний діагноз ГРВІ"));
+  });
+
+  it("source check: loadTeamMorningDigest завантажує активні травми/хвороби з injuries з фільтром по club_id", () => {
+    const serverSrc = fs.readFileSync(
+      path.join(process.cwd(), "src/lib/coach-telegram-server.ts"),
+      "utf8"
+    );
+    assert.match(serverSrc, /\.from\("injuries"\)/);
+    assert.match(serverSrc, /\.eq\("club_id", clubId\)/);
+    assert.match(serverSrc, /\.in\("status", \["active", "rehabilitation"\]\)/);
+    assert.match(serverSrc, /activeInjuriesMap/);
   });
 });

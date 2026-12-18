@@ -6,6 +6,7 @@ import { memoryCoachSessions } from "@/lib/coach-telegram-state";
 import {
   buildCoachMorningDigest,
   mergeCoachDigestWellnessEntry,
+  type DigestMedicalCase,
   type DigestWellnessRecord,
 } from "@/lib/coach-telegram-digest";
 import type { CoachTelegramSessionDraft } from "@/types/telegram";
@@ -32,7 +33,7 @@ async function loadTeamMorningDigest(
   const teamPlayers = players || [];
   const playerIds = teamPlayers.map((p) => p.id);
 
-  const [weRes, wsRes, teamClubRes] = await Promise.all([
+  const [weRes, wsRes, teamClubRes, injuriesRes] = await Promise.all([
     playerIds.length > 0
       ? supabase
           .from("wellness_entries")
@@ -52,6 +53,38 @@ async function loadTeamMorningDigest(
       .select("settings")
       .eq("id", clubId)
       .maybeSingle(),
+    playerIds.length > 0
+      ? (async () => {
+          try {
+            const res = await supabase
+              .from("injuries")
+              .select(
+                "id, player_id, status, case_category, injury_type, location, side, date_of_injury, expected_return_date, osiics_code, description"
+              )
+              .eq("club_id", clubId)
+              .in("player_id", playerIds)
+              .in("status", ["active", "rehabilitation"])
+              .order("date_of_injury", { ascending: false });
+
+            if (res.error && res.error.message?.includes("case_category")) {
+              const fb = await supabase
+                .from("injuries")
+                .select(
+                  "id, player_id, status, injury_type, location, side, date_of_injury, expected_return_date, osiics_code, description"
+                )
+                .eq("club_id", clubId)
+                .in("player_id", playerIds)
+                .in("status", ["active", "rehabilitation"])
+                .order("date_of_injury", { ascending: false });
+              return fb.data ?? [];
+            }
+
+            return res.data ?? [];
+          } catch {
+            return [] as any[];
+          }
+        })()
+      : Promise.resolve([] as any[]),
   ]);
 
   const wellnessMap = new Map<string, DigestWellnessRecord>();
@@ -112,11 +145,20 @@ async function loadTeamMorningDigest(
     }
   }
 
+  const activeInjuriesMap = new Map<string, DigestMedicalCase[]>();
+  for (const inj of (injuriesRes as any[]) || []) {
+    if (!inj?.player_id) continue;
+    const list = activeInjuriesMap.get(inj.player_id) || [];
+    list.push(inj as DigestMedicalCase);
+    activeInjuriesMap.set(inj.player_id, list);
+  }
+
   const digest = buildCoachMorningDigest({
     teamName: team.name,
     dateStr,
     players: teamPlayers,
     wellnessMap,
+    activeInjuriesMap,
     clubSettings,
   });
 

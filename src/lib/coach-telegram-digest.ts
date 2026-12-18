@@ -1,4 +1,9 @@
-import { formatPainLocation } from "./dictionaries.ts";
+import {
+  formatMedicalCaseLocation,
+  formatMedicalCaseType,
+  formatPainLocation,
+  isIllnessCase,
+} from "./dictionaries.ts";
 import {
   DEFAULT_READINESS_THRESHOLDS,
   type ReadinessThresholds,
@@ -56,6 +61,26 @@ export interface DigestPlayerInfo {
 
 export interface DigestGroupItem {
   name: string;
+  note: string;
+}
+
+export interface DigestMedicalCase {
+  id?: string;
+  player_id: string;
+  status: string; // "active" | "rehabilitation"
+  case_category?: string | null;
+  injury_type?: string | null;
+  location?: string | null;
+  side?: string | null;
+  date_of_injury?: string | null;
+  expected_return_date?: string | null;
+  osiics_code?: string | null;
+  description?: string | null; // використовується лише всередині isIllnessCase/formatMedicalCaseLocation, не виводиться тренеру
+}
+
+export interface DigestMedicalGroupItem {
+  name: string;
+  status: "active" | "rehabilitation";
   note: string;
 }
 
@@ -190,14 +215,112 @@ export function formatIllnessDetailSummary(w: Partial<DigestWellnessRecord>): st
     : "нездужання";
 }
 
+export function calcMedicalCaseDays(
+  dateOfInjury: string | null | undefined,
+  dateStr: string
+): number | null {
+  const start = typeof dateOfInjury === "string" ? dateOfInjury.slice(0, 10) : "";
+  const end = typeof dateStr === "string" ? dateStr.slice(0, 10) : "";
+  const datePattern = /^(\d{4})-(\d{2})-(\d{2})$/;
+  const m1 = datePattern.exec(start);
+  const m2 = datePattern.exec(end);
+  if (!m1 || !m2) return null;
+
+  const utcStart = Date.UTC(Number(m1[1]), Number(m1[2]) - 1, Number(m1[3]));
+  const utcEnd = Date.UTC(Number(m2[1]), Number(m2[2]) - 1, Number(m2[3]));
+  const diffDays = Math.floor((utcEnd - utcStart) / 86400000);
+  return diffDays >= 0 ? diffDays : null;
+}
+
+/**
+ * Форматує опис активної травми або захворювання для блоку «Лазарет / Реабілітація».
+ * Не виводить сирий клінічний опис (description) тренеру.
+ */
+export function formatMedicalCaseDigestSummary(
+  cases: DigestMedicalCase[],
+  dateStr: string
+): string {
+  return cases
+    .filter((c) => c.status === "active" || c.status === "rehabilitation")
+    .map((c) => {
+      const illness = isIllnessCase(c);
+      const isRehab = c.status === "rehabilitation";
+      const prefix = isRehab
+        ? "🏃 Реабілітація (RTP): "
+        : illness
+          ? "🤒 "
+          : "🩹 ";
+      const label = `${formatMedicalCaseType(c)} · ${formatMedicalCaseLocation(c)}`;
+      const days = calcMedicalCaseDays(c.date_of_injury, dateStr);
+      const durationSuffix =
+        days === 0 ? " (сьогодні)" : days !== null && days > 0 ? ` (${days} дн.)` : "";
+      return `${prefix}${label}${durationSuffix}`;
+    })
+    .join("; ");
+}
+
+function evaluateDigestWellnessFlags(
+  w: DigestWellnessRecord,
+  thresholds: {
+    redPainThreshold: number;
+    singleRed: number;
+    singleYellow: number;
+  }
+): { zone: "red" | "yellow" | "green"; notes: string[] } {
+  const { redPainThreshold, singleRed, singleYellow } = thresholds;
+  const painVas = Number(w.pain_vas ?? 0);
+  const hasPain = Boolean(w.pain) || painVas > 0;
+  const isIll = Boolean(w.illness);
+  const sleepHours = w.sleep_hours != null ? Number(w.sleep_hours) : null;
+  const fatigue = w.fatigue != null ? Number(w.fatigue) : null;
+  const soreness = w.soreness != null ? Number(w.soreness) : null;
+  const sleepQuality = w.sleep_quality != null ? Number(w.sleep_quality) : null;
+
+  const isRedPain = hasPain && painVas >= redPainThreshold;
+  const isLowSleepHours = sleepHours !== null && sleepHours <= 5;
+  const isCriticalScore =
+    (fatigue !== null && fatigue <= singleRed) ||
+    (soreness !== null && soreness <= singleRed) ||
+    (sleepQuality !== null && sleepQuality <= singleRed);
+
+  if (isRedPain || isIll || isLowSleepHours || Boolean(w.has_injury_alert) || isCriticalScore) {
+    const reasons: string[] = [];
+    if (isRedPain) reasons.push(formatPainDetailSummary(w, "red"));
+    if (isIll) reasons.push(formatIllnessDetailSummary(w));
+    if (isLowSleepHours) reasons.push(`сон ${sleepHours} год`);
+    if (fatigue !== null && fatigue <= singleRed) reasons.push("критична втома");
+    if (soreness !== null && soreness <= singleRed) reasons.push("сильна крепатура");
+    if (sleepQuality !== null && sleepQuality <= singleRed) reasons.push("дуже поганий сон");
+    return { zone: "red", notes: reasons };
+  }
+
+  if (
+    hasPain ||
+    (fatigue !== null && fatigue <= singleYellow) ||
+    (soreness !== null && soreness <= singleYellow) ||
+    (sleepQuality !== null && sleepQuality <= singleYellow)
+  ) {
+    const notes: string[] = [];
+    if (hasPain) notes.push(formatPainDetailSummary(w, "yellow"));
+    if (fatigue !== null && fatigue <= singleYellow) notes.push("підвищена втома");
+    if (soreness !== null && soreness <= singleYellow) notes.push("крепатура");
+    if (sleepQuality !== null && sleepQuality <= singleYellow) notes.push("низька якість сну");
+    return { zone: "yellow", notes };
+  }
+
+  return { zone: "green", notes: [] };
+}
+
 export function buildCoachMorningDigest(params: {
   teamName: string;
   dateStr: string;
   players: DigestPlayerInfo[];
   wellnessMap: Map<string, DigestWellnessRecord>;
+  activeInjuriesMap?: Map<string, DigestMedicalCase[]>;
   clubSettings?: Record<string, any> | null;
 }): {
   htmlMessage: string;
+  medicalGroup: DigestMedicalGroupItem[];
   redGroup: DigestGroupItem[];
   yellowGroup: DigestGroupItem[];
   greenGroup: string[];
@@ -216,6 +339,7 @@ export function buildCoachMorningDigest(params: {
   const singleRed = Number(thresholds.singleScoreRedThreshold ?? 1);
   const singleYellow = Number(thresholds.singleScoreYellowThreshold ?? 2);
 
+  const medicalGroup: DigestMedicalGroupItem[] = [];
   const redGroup: DigestGroupItem[] = [];
   const yellowGroup: DigestGroupItem[] = [];
   const greenGroup: string[] = [];
@@ -224,6 +348,35 @@ export function buildCoachMorningDigest(params: {
   for (const p of params.players) {
     const pName = `${p.last_name || ""} ${p.first_name ? p.first_name[0] + "." : ""}`.trim();
     const w = params.wellnessMap.get(p.id);
+    const openCases = (params.activeInjuriesMap?.get(p.id) || []).filter(
+      (c) => c.status === "active" || c.status === "rehabilitation"
+    );
+
+    if (openCases.length > 0) {
+      const medStatus: "active" | "rehabilitation" = openCases.some(
+        (c) => c.status === "active"
+      )
+        ? "active"
+        : "rehabilitation";
+      let note = formatMedicalCaseDigestSummary(openCases, params.dateStr);
+      if (w) {
+        const evalRes = evaluateDigestWellnessFlags(w, {
+          redPainThreshold,
+          singleRed,
+          singleYellow,
+        });
+        if ((evalRes.zone === "red" || evalRes.zone === "yellow") && evalRes.notes.length > 0) {
+          note += ` · анкета: ${evalRes.notes.join("; ")}`;
+        }
+      }
+      medicalGroup.push({
+        name: pName,
+        status: medStatus,
+        note,
+      });
+      continue;
+    }
+
     const override = overridesMap[`${p.id}_${params.dateStr}`];
     const overrideStatus =
       override?.status === "red" || override?.status === "yellow" || override?.status === "green"
@@ -238,10 +391,6 @@ export function buildCoachMorningDigest(params: {
     const painVas = Number(w?.pain_vas ?? 0);
     const hasPain = Boolean(w?.pain) || painVas > 0;
     const isIll = Boolean(w?.illness);
-    const sleepHours = w?.sleep_hours != null ? Number(w.sleep_hours) : null;
-    const fatigue = w?.fatigue != null ? Number(w.fatigue) : null;
-    const soreness = w?.soreness != null ? Number(w.soreness) : null;
-    const sleepQuality = w?.sleep_quality != null ? Number(w.sleep_quality) : null;
 
     if (overrideStatus) {
       if (overrideStatus === "red") {
@@ -270,56 +419,58 @@ export function buildCoachMorningDigest(params: {
       continue;
     }
 
-    const isRedPain = hasPain && painVas >= redPainThreshold;
-    const isLowSleepHours = sleepHours !== null && sleepHours <= 5;
-    const isCriticalScore =
-      (fatigue !== null && fatigue <= singleRed) ||
-      (soreness !== null && soreness <= singleRed) ||
-      (sleepQuality !== null && sleepQuality <= singleRed);
+    const evalRes = evaluateDigestWellnessFlags(w, {
+      redPainThreshold,
+      singleRed,
+      singleYellow,
+    });
 
-    if (isRedPain || isIll || isLowSleepHours || Boolean(w.has_injury_alert) || isCriticalScore) {
-      const reasons: string[] = [];
-      if (isRedPain) reasons.push(formatPainDetailSummary(w, "red"));
-      if (isIll) reasons.push(formatIllnessDetailSummary(w));
-      if (isLowSleepHours) reasons.push(`сон ${sleepHours} год`);
-      if (fatigue !== null && fatigue <= singleRed) reasons.push("критична втома");
-      if (soreness !== null && soreness <= singleRed) reasons.push("сильна крепатура");
-      if (sleepQuality !== null && sleepQuality <= singleRed) reasons.push("дуже поганий сон");
+    if (evalRes.zone === "red") {
       redGroup.push({
         name: pName,
-        note: reasons.length > 0 ? reasons.join("; ") : "потребує уваги лікаря",
+        note: evalRes.notes.length > 0 ? evalRes.notes.join("; ") : "потребує уваги лікаря",
       });
-    } else if (
-      hasPain ||
-      (fatigue !== null && fatigue <= singleYellow) ||
-      (soreness !== null && soreness <= singleYellow) ||
-      (sleepQuality !== null && sleepQuality <= singleYellow)
-    ) {
-      const notes: string[] = [];
-      if (hasPain) notes.push(formatPainDetailSummary(w, "yellow"));
-      if (fatigue !== null && fatigue <= singleYellow) notes.push("підвищена втома");
-      if (soreness !== null && soreness <= singleYellow) notes.push("крепатура");
-      if (sleepQuality !== null && sleepQuality <= singleYellow) notes.push("низька якість сну");
+    } else if (evalRes.zone === "yellow") {
       yellowGroup.push({
         name: pName,
-        note: notes.length > 0 ? notes.join("; ") : "легкий дискомфорт",
+        note: evalRes.notes.length > 0 ? evalRes.notes.join("; ") : "легкий дискомфорт",
       });
     } else {
       greenGroup.push(pName);
     }
   }
 
+  medicalGroup.sort((a, b) => {
+    if (a.status === b.status) return 0;
+    return a.status === "active" ? -1 : 1;
+  });
+
   let message = `📋 <b>Ранковий стан команди: ${escapeTelegramDigestHtml(params.teamName)}</b>\n`;
   message += `📅 Дата: <b>${escapeTelegramDigestHtml(params.dateStr)}</b>\n\n`;
 
+  if (medicalGroup.length > 0) {
+    message += `🏥 <b>ЛАЗАРЕТ / РЕАБІЛІТАЦІЯ (${medicalGroup.length}):</b>\n`;
+    medicalGroup.forEach((item) => {
+      message += `• <b>${escapeTelegramDigestHtml(item.name)}</b> — ${escapeTelegramDigestHtml(item.note)}\n`;
+    });
+    message += `\n`;
+  }
+
   if (redGroup.length > 0) {
-    message += `🔴 <b>ОБМЕЖЕННЯ / РИЗИК ТРАВМИ (${redGroup.length}):</b>\n`;
+    const redHeading =
+      medicalGroup.length > 0
+        ? `🔴 <b>ОБМЕЖЕННЯ ЗА АНКЕТОЮ (${redGroup.length}):</b>\n`
+        : `🔴 <b>ОБМЕЖЕННЯ / РИЗИК ТРАВМИ (${redGroup.length}):</b>\n`;
+    message += redHeading;
     redGroup.forEach((item) => {
       message += `• <b>${escapeTelegramDigestHtml(item.name)}</b> — ${escapeTelegramDigestHtml(item.note)}\n`;
     });
     message += `<i>Рекомендація: консультація лікаря або індивідуальна робота.</i>\n\n`;
   } else {
-    message += `🔴 <b>Обмеження / біль:</b> немає 🎉\n\n`;
+    message +=
+      medicalGroup.length > 0
+        ? `🔴 <b>Обмеження за анкетою:</b> немає 🎉\n\n`
+        : `🔴 <b>Обмеження / біль:</b> немає 🎉\n\n`;
   }
 
   if (yellowGroup.length > 0) {
@@ -341,6 +492,7 @@ export function buildCoachMorningDigest(params: {
 
   return {
     htmlMessage: message,
+    medicalGroup,
     redGroup,
     yellowGroup,
     greenGroup,
