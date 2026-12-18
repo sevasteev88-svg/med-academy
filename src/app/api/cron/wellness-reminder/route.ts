@@ -54,12 +54,20 @@ export async function GET(req: NextRequest) {
       clubId: string;
       clubName: string;
       sentCount: number;
+      notFilledCount: number;
+      sentToPlayersCount: number;
+      sentToParentsCount: number;
+      totalMessagesSent: number;
       skippedCount: number;
       unboundCount: number;
       message?: string;
     }> = [];
 
     let totalSent = 0;
+    let totalNotFilled = 0;
+    let totalSentToPlayers = 0;
+    let totalSentToParents = 0;
+    let totalMessagesSent = 0;
     let totalSkipped = 0;
     let totalUnbound = 0;
 
@@ -70,15 +78,27 @@ export async function GET(req: NextRequest) {
         baseUrl,
       });
       const sentCount = res.sentCount || 0;
+      const notFilledCount = res.notFilledCount || 0;
+      const sentToPlayersCount = res.sentToPlayersCount || 0;
+      const sentToParentsCount = res.sentToParentsCount || 0;
+      const messagesSent = res.totalMessagesSent || 0;
       const skippedCount = res.skippedCount || 0;
       const unboundCount = res.unboundCount || 0;
       totalSent += sentCount;
+      totalNotFilled += notFilledCount;
+      totalSentToPlayers += sentToPlayersCount;
+      totalSentToParents += sentToParentsCount;
+      totalMessagesSent += messagesSent;
       totalSkipped += skippedCount;
       totalUnbound += unboundCount;
       results.push({
         clubId: club.id,
         clubName: club.name || "Клуб",
         sentCount,
+        notFilledCount,
+        sentToPlayersCount,
+        sentToParentsCount,
+        totalMessagesSent: messagesSent,
         skippedCount,
         unboundCount,
         message: res.message,
@@ -89,6 +109,10 @@ export async function GET(req: NextRequest) {
       success: true,
       clubsProcessed: configuredClubs.length,
       sentCount: totalSent,
+      notFilledCount: totalNotFilled,
+      sentToPlayersCount: totalSentToPlayers,
+      sentToParentsCount: totalSentToParents,
+      totalMessagesSent,
       skippedCount: totalSkipped,
       unboundCount: totalUnbound,
       results,

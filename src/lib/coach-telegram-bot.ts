@@ -7,6 +7,7 @@ import {
   finalizeCoachTrainingSession,
 } from "@/lib/coach-telegram-server";
 import { sendMorningWellnessRemindersInternal } from "@/lib/telegram-reminders-server";
+import { formatCoachBotMorningReminderSummary } from "@/lib/morning-reminder-summary";
 import type { CoachTelegramBinding } from "@/types/telegram";
 import type { TrainingSessionType, RpeScore } from "@/types/workload";
 import { getClubTelegramConfig } from "@/lib/club-telegram";
@@ -486,20 +487,36 @@ export async function processCoachCallbackQuery(
         : coachTeamIds;
 
     const appUrl = getPublicAppUrl();
-    let totalSent = 0;
+    let totalRemindedPlayers = 0;
+    let totalSentToPlayers = 0;
+    let totalSentToParents = 0;
+    let totalMessagesSent = 0;
+    let totalNotFilled = 0;
     let totalSkipped = 0;
     let totalUnbound = 0;
+    let totalFailed = 0;
+    let totalPlayersCount = 0;
     let lastError = "";
+
+    const accumulateResult = (res: Awaited<ReturnType<typeof sendMorningWellnessRemindersInternal>>) => {
+      totalRemindedPlayers += res.remindedPlayersCount ?? (res.sentCount || 0);
+      totalSentToPlayers += res.sentToPlayersCount ?? (res.sentCount || 0);
+      totalSentToParents += res.sentToParentsCount || 0;
+      totalMessagesSent += res.totalMessagesSent ?? (res.sentCount || 0);
+      totalNotFilled += res.notFilledCount || 0;
+      totalSkipped += res.skippedCount || 0;
+      totalUnbound += res.unboundCount || 0;
+      totalFailed += res.failedCount || 0;
+      totalPlayersCount += res.totalPlayers || 0;
+      if (!res.success && res.error) lastError = res.error;
+    };
 
     if (targetTeamIds.length === 0) {
       const res = await sendMorningWellnessRemindersInternal({
         clubId,
         baseUrl: appUrl || undefined,
       });
-      totalSent += res.sentCount || 0;
-      totalSkipped += res.skippedCount || 0;
-      totalUnbound += res.unboundCount || 0;
-      if (!res.success && res.error) lastError = res.error;
+      accumulateResult(res);
     } else {
       for (const tid of targetTeamIds) {
         const res = await sendMorningWellnessRemindersInternal({
@@ -507,19 +524,24 @@ export async function processCoachCallbackQuery(
           teamId: tid,
           baseUrl: appUrl || undefined,
         });
-        totalSent += res.sentCount || 0;
-        totalSkipped += res.skippedCount || 0;
-        totalUnbound += res.unboundCount || 0;
-        if (!res.success && res.error) lastError = res.error;
+        accumulateResult(res);
       }
     }
 
-    const summaryText = lastError
-      ? `❌ Не вдалося надіслати нагадування: ${lastError}`
-      : `📣 *Нагадування гравцям оброблено!*\n\n` +
-        `• Надіслано в Telegram: *${totalSent}*\n` +
-        `• Вже заповнили сьогодні: *${totalSkipped}*\n` +
-        `• Ще не підключили бота: *${totalUnbound}*`;
+    const summaryText = formatCoachBotMorningReminderSummary(
+      {
+        totalPlayers: totalPlayersCount,
+        notFilledCount: totalNotFilled,
+        skippedCount: totalSkipped,
+        remindedPlayersCount: totalRemindedPlayers,
+        sentToPlayersCount: totalSentToPlayers,
+        sentToParentsCount: totalSentToParents,
+        totalMessagesSent,
+        unboundCount: totalUnbound,
+        failedCount: totalFailed,
+      },
+      lastError || undefined
+    );
 
     await sendOrEditMessage({
       chatId,

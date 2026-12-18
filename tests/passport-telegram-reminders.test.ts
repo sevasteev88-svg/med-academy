@@ -158,10 +158,26 @@ test("Етап 3 — Telegram-нагадування батькам про за�
   });
 
   await t.test("6. Масова симуляція нагадувань боржникам (simulateBulkParentPassportReminders)", () => {
-    // Формуємо повний список гравців демо-клубу
+    // Формуємо повний список гравців демо-клубу з детермінованими відносними датами,
+    // щоб тест не залежав від поточної календарної дати.
+    const nowMs = Date.now();
+    const dayMs = 24 * 60 * 60 * 1000;
+    let expiringSoonAssigned = 0;
+
     const allDemoPlayersWithSubs = DEMO_PLAYERS.map((p) => {
       const sub = DEMO_SUBSCRIPTIONS.find((s) => s.player_id === p.id);
       const guardian = DEMO_GUARDIANS.find((g) => g.player_id === p.id);
+
+      let currentPeriodEnd = new Date(nowMs + 45 * dayMs).toISOString();
+      if (sub) {
+        if (sub.status === "unpaid") {
+          currentPeriodEnd = new Date(nowMs - 5 * dayMs).toISOString();
+        } else if (sub.status === "active" && expiringSoonAssigned < 2) {
+          currentPeriodEnd = new Date(nowMs + (expiringSoonAssigned === 0 ? 3 : 6) * dayMs).toISOString();
+          expiringSoonAssigned++;
+        }
+      }
+
       return {
         id: p.id,
         firstName: p.first_name,
@@ -169,7 +185,7 @@ test("Етап 3 — Telegram-нагадування батькам про за�
         subscription: sub
           ? {
               status: sub.status,
-              currentPeriodEnd: sub.current_period_end,
+              currentPeriodEnd,
               amountUah: sub.amount_uah,
               payerName: sub.payer_name,
               payerPhone: sub.payer_phone,

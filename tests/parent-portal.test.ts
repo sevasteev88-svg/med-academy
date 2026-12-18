@@ -32,8 +32,9 @@ test("Parent Portal: all 6 consent scopes have metadata for first-visit onboardi
 });
 
 test("Parent Portal: middleware allows /parent/ public route without staff login", () => {
-  const mw = fs.readFileSync(path.join(process.cwd(), "middleware.ts"), "utf8");
-  assert.ok(mw.includes('path.startsWith("/parent/")'));
+  const mw = fs.readFileSync(path.join(process.cwd(), "src/proxy.ts"), "utf8");
+  assert.ok(mw.includes('"/parent/"'));
+  assert.ok(mw.includes("path.startsWith(prefix)"));
 });
 
 test("Parent Portal: token hashing is SHA-256 and migration creates required tables", () => {

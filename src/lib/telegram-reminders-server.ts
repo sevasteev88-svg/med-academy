@@ -10,6 +10,7 @@ import {
   formatPostSessionReminder,
   memoryTelegramBindings,
 } from "@/lib/telegram-auth";
+import { formatMorningReminderMessage } from "@/lib/morning-reminder-summary";
 
 /**
  * Серверний внутрішній хелпер ранкових нагадувань «Заповни анкету самопочуття».
@@ -148,8 +149,39 @@ export async function sendMorningWellnessRemindersInternal(options?: {
       }
     }
 
-    // 5. Визначаємо активні прив'язки для кожного гравця та батьків (< 14 років)
-    const activeBindings: Array<{
+    const skippedCount = playersList.filter((p) => filledPlayerIds.has(p.id)).length;
+    const notFilledPlayers = playersList.filter((p) => !filledPlayerIds.has(p.id));
+    const notFilledCount = notFilledPlayers.length;
+
+    if (notFilledCount === 0) {
+      return {
+        success: true,
+        sentCount: 0,
+        remindedPlayersCount: 0,
+        sentToPlayersCount: 0,
+        sentToParentsCount: 0,
+        totalMessagesSent: 0,
+        notFilledCount: 0,
+        skippedCount,
+        unboundCount: 0,
+        failedCount: 0,
+        totalPlayers,
+        message: formatMorningReminderMessage({
+          totalPlayers,
+          notFilledCount: 0,
+          skippedCount,
+          remindedPlayersCount: 0,
+          sentToPlayersCount: 0,
+          sentToParentsCount: 0,
+          totalMessagesSent: 0,
+          unboundCount: 0,
+          failedCount: 0,
+        }),
+      };
+    }
+
+    // 5. Визначаємо активні прив'язки тільки для незаповнивших гравців та їхніх батьків (< 14 років)
+    const toSend: Array<{
       player_id: string;
       telegram_chat_id: string;
       first_name?: string;
@@ -162,7 +194,7 @@ export async function sendMorningWellnessRemindersInternal(options?: {
 
     let unboundCount = 0;
 
-    for (const p of playersList) {
+    for (const p of notFilledPlayers) {
       const playerChatIds = new Set<string>();
       const fromClub = clubBindings[p.id];
       if (fromClub?.status === "active" && fromClub.chatId) {
@@ -177,62 +209,75 @@ export async function sendMorningWellnessRemindersInternal(options?: {
         }
       }
 
-      if (playerChatIds.size > 0) {
-        for (const chatId of playerChatIds) {
-          activeBindings.push({
+      for (const chatId of playerChatIds) {
+        toSend.push({
+          player_id: p.id,
+          telegram_chat_id: chatId,
+          first_name: p.first_name,
+        });
+      }
+
+      // Для дітей до 14 років також готуємо делікатне нагадування батькам, якщо ще не заповнено
+      const parentChatIds = new Set<string>();
+      const age = p.date_of_birth ? calculatePlayerAge(p.date_of_birth) : 20;
+      if (isParentWellnessAllowedForAge(age)) {
+        const storedList = parentClubBindings[p.id];
+        if (Array.isArray(storedList)) {
+          for (const item of storedList) {
+            if (item?.status === "active" && item?.chatId) {
+              const cId = String(item.chatId).trim();
+              if (!playerChatIds.has(cId)) parentChatIds.add(cId);
+            }
+          }
+        }
+        for (const gChatId of guardianChatsByPlayer.get(p.id) || []) {
+          if (!playerChatIds.has(gChatId)) parentChatIds.add(gChatId);
+        }
+        for (const chatId of parentChatIds) {
+          parentReminders.push({
             player_id: p.id,
             telegram_chat_id: chatId,
             first_name: p.first_name,
           });
         }
-      } else {
-        unboundCount++;
       }
 
-      // Для дітей до 14 років також готуємо делікатне нагадування батькам, якщо ще не заповнено
-      const age = p.date_of_birth ? calculatePlayerAge(p.date_of_birth) : 20;
-      if (isParentWellnessAllowedForAge(age) && !filledPlayerIds.has(p.id)) {
-        const pChats = new Set<string>();
-        const storedList = parentClubBindings[p.id];
-        if (Array.isArray(storedList)) {
-          for (const item of storedList) {
-            if (item?.status === "active" && item?.chatId) {
-              pChats.add(String(item.chatId).trim());
-            }
-          }
-        }
-        for (const gChatId of guardianChatsByPlayer.get(p.id) || []) {
-          pChats.add(gChatId);
-        }
-        for (const chatId of pChats) {
-          if (!playerChatIds.has(chatId)) {
-            parentReminders.push({
-              player_id: p.id,
-              telegram_chat_id: chatId,
-              first_name: p.first_name,
-            });
-          }
-        }
+      if (playerChatIds.size === 0 && parentChatIds.size === 0) {
+        unboundCount++;
       }
     }
 
-    if (activeBindings.length === 0 && parentReminders.length === 0) {
+    if (toSend.length === 0 && parentReminders.length === 0) {
       return {
         success: true,
         sentCount: 0,
-        skippedCount: 0,
-        unboundCount: totalPlayers,
+        remindedPlayersCount: 0,
+        sentToPlayersCount: 0,
+        sentToParentsCount: 0,
+        totalMessagesSent: 0,
+        notFilledCount,
+        skippedCount,
+        unboundCount,
+        failedCount: 0,
         totalPlayers,
-        message: `⚠️ Усі ${totalPlayers} гравців команди ще не підключили Telegram-бота (не перейшли за QR/лінком бота і не натиснули /start). Спочатку гравці мають підключити бот.`,
+        message: formatMorningReminderMessage({
+          totalPlayers,
+          notFilledCount,
+          skippedCount,
+          remindedPlayersCount: 0,
+          sentToPlayersCount: 0,
+          sentToParentsCount: 0,
+          totalMessagesSent: 0,
+          unboundCount,
+          failedCount: 0,
+        }),
       };
     }
 
-    const toSend = activeBindings.filter((b) => !filledPlayerIds.has(b.player_id));
-    const skippedPlayers = new Set(
-      activeBindings.filter((b) => filledPlayerIds.has(b.player_id)).map((b) => b.player_id)
-    );
-    const skippedCount = skippedPlayers.size;
-    let sentCount = 0;
+    const remindedPlayerIds = new Set<string>();
+    const sentPlayerIds = new Set<string>();
+    let sentToParentsCount = 0;
+    let totalMessagesSent = 0;
 
     const CHUNK_SIZE = 5;
     for (let i = 0; i < toSend.length; i += CHUNK_SIZE) {
@@ -252,11 +297,13 @@ export async function sendMorningWellnessRemindersInternal(options?: {
           });
         })
       );
-      for (const res of settled) {
+      settled.forEach((res, idx) => {
         if (res.status === "fulfilled" && res.value.success) {
-          sentCount++;
+          sentPlayerIds.add(chunk[idx].player_id);
+          remindedPlayerIds.add(chunk[idx].player_id);
+          totalMessagesSent++;
         }
-      }
+      });
     }
 
     for (let i = 0; i < parentReminders.length; i += CHUNK_SIZE) {
@@ -276,27 +323,43 @@ export async function sendMorningWellnessRemindersInternal(options?: {
           });
         })
       );
-      for (const res of settled) {
+      settled.forEach((res, idx) => {
         if (res.status === "fulfilled" && res.value.success) {
-          sentCount++;
+          remindedPlayerIds.add(chunk[idx].player_id);
+          sentToParentsCount++;
+          totalMessagesSent++;
         }
-      }
+      });
     }
 
-    let resultMsg = "";
-    if (sentCount > 0) {
-      resultMsg = `📢 Надіслано нагадування ${sentCount} гравцям! (${skippedCount} вже заповнили анкету${unboundCount > 0 ? `, у ${unboundCount} Telegram ще не прив'язано` : ""}).`;
-    } else if (skippedCount > 0) {
-      resultMsg = `✓ Усі ${skippedCount} підключені гравці вже заповнили анкету сьогодні!${unboundCount > 0 ? ` (у решти ${unboundCount} Telegram ще не прив'язано)` : ""}`;
-    } else {
-      resultMsg = `Немає гравців для відправки (усі ${unboundCount} ще не підключили бот).`;
-    }
+    const remindedPlayersCount = remindedPlayerIds.size;
+    const sentToPlayersCount = sentPlayerIds.size;
+    const failedCount = Math.max(0, notFilledCount - unboundCount - remindedPlayersCount);
+    const sentCount = remindedPlayersCount;
+
+    const resultMsg = formatMorningReminderMessage({
+      totalPlayers,
+      notFilledCount,
+      skippedCount,
+      remindedPlayersCount,
+      sentToPlayersCount,
+      sentToParentsCount,
+      totalMessagesSent,
+      unboundCount,
+      failedCount,
+    });
 
     return {
       success: true,
       sentCount,
+      remindedPlayersCount,
+      sentToPlayersCount,
+      sentToParentsCount,
+      totalMessagesSent,
+      notFilledCount,
       skippedCount,
       unboundCount,
+      failedCount,
       totalPlayers,
       message: resultMsg,
     };

@@ -108,6 +108,7 @@ export interface PlayerReadinessResult {
   actionPrompt: string; // Коротка підказка до дії
   disclaimer: string; // Фіксований текст для тренера
   grayReason?: ReadinessGrayReason | null;
+  hasEntryToday?: boolean;
   
   // Базові метрики норми (особиста норма гравця за 28 днів)
   baselineDaysCount: number; // Кількість днів із заповненими анкетами за останні 28 днів
@@ -347,6 +348,7 @@ function evaluateBasePlayerReadiness(
   } = options;
 
   const isDoctorRole = forRole === "doctor" || forRole === "admin";
+  const hasEntryToday = entriesLast28Days.some((entry) => entry.date === todayDate);
 
   // Базовий каркас відповіді
   const baseResult: PlayerReadinessResult = {
@@ -361,6 +363,7 @@ function evaluateBasePlayerReadiness(
     actionPrompt: "Очікується інформація",
     disclaimer: READINESS_DISCLAIMER_TEXT,
     grayReason: null,
+    hasEntryToday,
     baselineDaysCount: 0,
     isBaselineReady: false,
     personalMean: null,

@@ -20,6 +20,7 @@ import {
   sendMorningWellnessRemindersInternal,
   sendPostSessionRemindersInternal,
 } from "@/lib/telegram-reminders-server";
+import { formatMorningReminderMessage } from "@/lib/morning-reminder-summary";
 import {
   generateTelegramBindingToken,
   hashTokenSha256,
@@ -358,8 +359,14 @@ export async function sendMorningWellnessRemindersAction(options?: {
 }): Promise<{
   success: boolean;
   sentCount?: number;
+  remindedPlayersCount?: number;
+  sentToPlayersCount?: number;
+  sentToParentsCount?: number;
+  totalMessagesSent?: number;
+  notFilledCount?: number;
   skippedCount?: number;
   unboundCount?: number;
+  failedCount?: number;
   totalPlayers?: number;
   message?: string;
   error?: string;
@@ -378,8 +385,14 @@ export async function sendMorningWellnessRemindersAction(options?: {
       return { success: false, error: "Тренеру не призначено жодної команди." };
     }
     let sentCount = 0;
+    let remindedPlayersCount = 0;
+    let sentToPlayersCount = 0;
+    let sentToParentsCount = 0;
+    let totalMessagesSent = 0;
+    let notFilledCount = 0;
     let skippedCount = 0;
     let unboundCount = 0;
+    let failedCount = 0;
     let totalPlayers = 0;
     for (const tid of coachTeams) {
       const res = await sendMorningWellnessRemindersInternal({
@@ -389,18 +402,40 @@ export async function sendMorningWellnessRemindersAction(options?: {
       });
       if (res.success) {
         sentCount += res.sentCount || 0;
+        remindedPlayersCount += res.remindedPlayersCount ?? (res.sentCount || 0);
+        sentToPlayersCount += res.sentToPlayersCount || 0;
+        sentToParentsCount += res.sentToParentsCount || 0;
+        totalMessagesSent += res.totalMessagesSent || 0;
+        notFilledCount += res.notFilledCount || 0;
         skippedCount += res.skippedCount || 0;
         unboundCount += res.unboundCount || 0;
+        failedCount += res.failedCount || 0;
         totalPlayers += res.totalPlayers || 0;
       }
     }
     return {
       success: true,
       sentCount,
+      remindedPlayersCount,
+      sentToPlayersCount,
+      sentToParentsCount,
+      totalMessagesSent,
+      notFilledCount,
       skippedCount,
       unboundCount,
+      failedCount,
       totalPlayers,
-      message: `📢 Надіслано нагадування ${sentCount} гравцям! (${skippedCount} вже заповнили анкету${unboundCount > 0 ? `, у ${unboundCount} Telegram ще не прив'язано` : ""}).`,
+      message: formatMorningReminderMessage({
+        totalPlayers,
+        notFilledCount,
+        skippedCount,
+        remindedPlayersCount,
+        sentToPlayersCount,
+        sentToParentsCount,
+        totalMessagesSent,
+        unboundCount,
+        failedCount,
+      }),
     };
   }
 

@@ -19,6 +19,7 @@ import {
 import type { TeamComplianceStats } from "@/types/wellness";
 import { acknowledgeReadinessAction } from "@/actions/readiness-actions";
 import { sendMorningWellnessRemindersAction } from "@/actions/telegram-actions";
+import { formatMorningReminderMessage } from "@/lib/morning-reminder-summary";
 import { DoctorPlayerReadinessModal } from "./DoctorPlayerReadinessModal";
 import CoachParentAlertsBanner from "@/components/coach/CoachParentAlertsBanner";
 import type { CoachParentAlertItem } from "@/types/parent-portal";
@@ -124,10 +125,21 @@ export default function CoachReadinessClient({
         teamId: selectedTeamId,
       });
       if (res.success) {
-        setAckToast(
-          `📢 Надіслано нагадування в Telegram: ${res.sentCount || 0} гравцям (${res.skippedCount || 0} вже заповнили анкету).`
-        );
-        setTimeout(() => setAckToast(null), 5000);
+        const toastMsg =
+          res.message ||
+          formatMorningReminderMessage({
+            totalPlayers: res.totalPlayers ?? totalCount,
+            notFilledCount: res.notFilledCount ?? notFilledCount,
+            skippedCount: res.skippedCount || 0,
+            remindedPlayersCount: res.remindedPlayersCount ?? (res.sentCount || 0),
+            sentToPlayersCount: res.sentToPlayersCount ?? (res.sentCount || 0),
+            sentToParentsCount: res.sentToParentsCount || 0,
+            totalMessagesSent: res.totalMessagesSent ?? (res.sentCount || 0),
+            unboundCount: res.unboundCount || 0,
+            failedCount: res.failedCount || 0,
+          });
+        setAckToast(toastMsg);
+        setTimeout(() => setAckToast(null), 9000);
       } else {
         alert(res.error || "Помилка відправки нагадувань");
       }
@@ -219,7 +231,9 @@ export default function CoachReadinessClient({
   const yellowCount = players.filter((p) => p.status === "yellow").length;
   const redCount = players.filter((p) => p.status === "red").length;
   const grayCount = players.filter((p) => p.status === "gray").length;
-  const notFilledCount = players.filter((p) => p.grayReason === "no_entry_today").length;
+  const notFilledCount = players.filter((p) =>
+    typeof p.hasEntryToday === "boolean" ? !p.hasEntryToday : p.todayComposite === null
+  ).length;
   const medicalPlayersCount = players.filter((p) => getOpenMedicalCases(p).length > 0).length;
   const openInjuriesPlayersCount = players.filter((p) =>
     getOpenMedicalCases(p).some((c) => c.kind === "injury")
@@ -519,11 +533,17 @@ export default function CoachReadinessClient({
         </button>
       </div>
 
-      {/* ПОВІДОМЛЕННЯ ПРО ВДАЛЕ ПІДТВЕРДЖЕННЯ */}
+      {/* ПОВІДОМЛЕННЯ ПРО ВДАЛЕ ПІДТВЕРДЖЕННЯ / РОЗСИЛКУ */}
       {ackToast && (
-        <div className="p-3.5 rounded-2xl bg-emerald-950/40 border border-emerald-500/50 text-emerald-200 text-xs font-semibold flex items-center justify-between gap-3 shadow-lg animate-fadeIn">
+        <div
+          className={`p-3.5 rounded-2xl border text-xs font-semibold flex items-center justify-between gap-3 shadow-lg animate-fadeIn ${
+            ackToast.startsWith("⚠️")
+              ? "bg-amber-950/40 border-amber-500/50 text-amber-200"
+              : "bg-emerald-950/40 border-emerald-500/50 text-emerald-200"
+          }`}
+        >
           <div className="flex items-center gap-2">
-            <span>✅</span>
+            {!ackToast.startsWith("⚠️") && <span>✅</span>}
             <span>{ackToast}</span>
           </div>
           <button
