@@ -142,8 +142,16 @@ export default function PlayerWellnessQuiz({
   } | null>(null);
 
   const [isSubmitted, setIsSubmitted] = useState<boolean>(false);
+  const [existingEntry, setExistingEntry] = useState<WellnessEntry | null>(initialEntry ?? null);
+  const [isEditingExisting, setIsEditingExisting] = useState<boolean>(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
+
+  useEffect(() => {
+    if (initialEntry) {
+      setExistingEntry(initialEntry);
+    }
+  }, [initialEntry]);
 
   // 4. Перевірка згоди батьків для неповнолітніх при завантаженні
   useEffect(() => {
@@ -175,6 +183,7 @@ export default function PlayerWellnessQuiz({
     if (!initialEntry && playerId) {
       getTodayWellnessEntryForPlayerAction(playerId).then((res) => {
         if (res.entry) {
+          setExistingEntry(res.entry);
           setSleepQuality(res.entry.sleep_quality);
           setSleepHours(res.entry.sleep_hours);
           setFatigue(res.entry.fatigue);
@@ -250,6 +259,143 @@ export default function PlayerWellnessQuiz({
         </div>
       </div>
     );
+  }
+
+  // 2a. Якщо анкету за сьогодні вже надіслано (або заповнили батьки) — показуємо статус для гравця
+  if (source === "player" && existingEntry && !isSubmitted) {
+    const submittedTime = existingEntry.submitted_at
+      ? new Date(existingEntry.submitted_at).toLocaleTimeString("uk-UA", {
+          hour: "2-digit",
+          minute: "2-digit",
+        })
+      : null;
+
+    if (existingEntry.source === "parent_portal") {
+      return (
+        <div className="p-6 sm:p-8 rounded-3xl bg-slate-900/95 border border-emerald-500/40 text-center space-y-4 shadow-2xl shadow-emerald-950/40 animate-fadeIn max-w-md mx-auto">
+          <div className="w-16 h-16 mx-auto rounded-2xl bg-emerald-500/20 border border-emerald-500/40 flex items-center justify-center text-3xl">
+            👨‍👩‍👦
+          </div>
+          <div className="space-y-1.5">
+            <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">
+              <span>✓ Заповнили: батьки</span>
+              {submittedTime && <span className="font-mono opacity-80">· {submittedTime}</span>}
+            </div>
+            <h3 className="text-lg font-bold text-white tracking-tight">
+              Ранкове самопочуття вже заповнили батьки
+            </h3>
+            <p className="text-xs text-slate-300 mt-1 leading-relaxed">
+              Дані за сьогодні вже передано медичному штабу та тренеру. Повторно заповнювати ранкову анкету не потрібно.
+            </p>
+          </div>
+
+          {doctorRecommendation && (
+            <div className="p-3.5 rounded-2xl bg-sky-950/40 border border-sky-500/40 text-left space-y-1.5 shadow-md">
+              <div className="flex items-center justify-between text-xs">
+                <span className="font-bold text-sky-300 flex items-center gap-1.5">
+                  <span>👨‍⚕️</span> Рекомендація лікаря ({doctorRecommendation.doctor || "Штаб"}):
+                </span>
+                {doctorRecommendation.sentAt && (
+                  <span className="text-[10px] text-slate-400 font-mono">
+                    {new Date(doctorRecommendation.sentAt).toLocaleTimeString("uk-UA", {
+                      hour: "2-digit",
+                      minute: "2-digit",
+                    })}
+                  </span>
+                )}
+              </div>
+              <p className="text-xs text-white leading-relaxed font-medium">
+                «{doctorRecommendation.text}»
+              </p>
+            </div>
+          )}
+
+          <div className="p-3 rounded-2xl bg-slate-950/80 border border-white/5 text-[11px] text-slate-400">
+            Якщо протягом дня з&apos;явився біль або погіршилося самопочуття — повідом батьків або звернись до лікаря.
+          </div>
+
+          {(doctorContact?.telegramUrl || doctorContact?.phone) && (
+            <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+              {doctorContact?.telegramUrl && (
+                <a
+                  href={doctorContact.telegramUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold transition"
+                >
+                  <span>💬</span>
+                  <span>Написати лікарю в Telegram</span>
+                </a>
+              )}
+              {doctorContact?.phone && (
+                <a
+                  href={`tel:${doctorContact.phone.replace(/[\s()-]/g, "")}`}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-bold transition"
+                >
+                  <span>📞</span>
+                  <span>{doctorContact.phone}</span>
+                </a>
+              )}
+            </div>
+          )}
+        </div>
+      );
+    }
+
+    if (!isEditingExisting) {
+      return (
+        <div className="p-6 sm:p-8 rounded-3xl bg-slate-900/95 border border-emerald-500/40 text-center space-y-4 shadow-2xl shadow-emerald-950/40 animate-fadeIn max-w-md mx-auto">
+          <div className="w-16 h-16 mx-auto rounded-2xl bg-emerald-500/20 border border-emerald-500/40 flex items-center justify-center text-3xl">
+            ✅
+          </div>
+          <div className="space-y-1">
+            <h3 className="text-lg font-bold text-white tracking-tight">
+              Сьогоднішнє самопочуття вже надіслано
+            </h3>
+            {submittedTime && (
+              <p className="text-[11px] font-mono text-emerald-300">
+                Час відправки: {submittedTime}
+              </p>
+            )}
+            <p className="text-xs text-slate-300 mt-2 leading-relaxed">
+              Дані передано медичному штабу та тренеру. За потреби ти можеш оновити відповідь до кінця доби.
+            </p>
+          </div>
+
+          {doctorRecommendation && (
+            <div className="p-3.5 rounded-2xl bg-sky-950/40 border border-sky-500/40 text-left space-y-1.5 shadow-md">
+              <div className="flex items-center justify-between text-xs">
+                <span className="font-bold text-sky-300 flex items-center gap-1.5">
+                  <span>👨‍⚕️</span> Рекомендація лікаря ({doctorRecommendation.doctor || "Штаб"}):
+                </span>
+                {doctorRecommendation.sentAt && (
+                  <span className="text-[10px] text-slate-400 font-mono">
+                    {new Date(doctorRecommendation.sentAt).toLocaleTimeString("uk-UA", {
+                      hour: "2-digit",
+                      minute: "2-digit",
+                    })}
+                  </span>
+                )}
+              </div>
+              <p className="text-xs text-white leading-relaxed font-medium">
+                «{doctorRecommendation.text}»
+              </p>
+            </div>
+          )}
+
+          <button
+            type="button"
+            onClick={() => {
+              setIsEditingExisting(true);
+              setCurrentStep(0);
+            }}
+            className="w-full py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold transition-colors cursor-pointer"
+          >
+            ✏️ Переглянути або оновити відповідь
+          </button>
+        </div>
+      );
+    }
   }
 
   // 2. Екран підтвердження «Дякуємо» БЕЗ оцінок («добре/погано») в тексті
@@ -369,6 +515,8 @@ export default function PlayerWellnessQuiz({
           }
         }
 
+        setExistingEntry(res.entry);
+        setIsEditingExisting(false);
         setIsSubmitted(true);
         if (onSuccess) onSuccess(res.entry);
       }

@@ -582,21 +582,30 @@ export async function getParentPortalDataAction(
   const timezone = await getClubTimezone(tokenRow.club_id);
   const today = getClubDate(timezone);
 
-  // Для дітей < 14 років перевіряємо, чи заповнено сьогодні ранковий чекін (wellness_surveys)
+  // Для дітей < 14 років перевіряємо, чи заповнено сьогодні ранковий чекін (wellness_surveys або wellness_entries)
   let wellnessToday: ParentPortalData["wellnessToday"] = undefined;
   if (isParentWellnessAllowedForAge(age)) {
-    const { data: todaySurvey } = await admin
-      .from("wellness_surveys")
-      .select("id, created_at")
-      .eq("player_id", tokenRow.player_id)
-      .eq("date", today)
-      .maybeSingle();
+    const [{ data: todaySurvey }, { data: todayEntry }] = await Promise.all([
+      admin
+        .from("wellness_surveys")
+        .select("id, created_at")
+        .eq("player_id", tokenRow.player_id)
+        .eq("date", today)
+        .maybeSingle(),
+      admin
+        .from("wellness_entries")
+        .select("id, submitted_at")
+        .eq("player_id", tokenRow.player_id)
+        .eq("date", today)
+        .maybeSingle(),
+    ]);
 
     wellnessToday = {
       isUnder14: true,
-      alreadySubmitted: Boolean(todaySurvey),
+      alreadySubmitted: Boolean(todaySurvey || todayEntry),
       date: today,
-      submittedAt: (todaySurvey as any)?.created_at || null,
+      submittedAt:
+        (todaySurvey as any)?.created_at || (todayEntry as any)?.submitted_at || null,
     };
   }
 

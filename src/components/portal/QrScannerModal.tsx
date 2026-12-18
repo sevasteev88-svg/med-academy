@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import jsQR from "jsqr";
 
 interface Props {
@@ -22,8 +23,13 @@ export default function QrScannerModal({
   const rafRef = useRef<number | null>(null);
   const handledRef = useRef<boolean>(false);
 
+  const [mounted, setMounted] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [isStarting, setIsStarting] = useState<boolean>(true);
+
+  useEffect(() => {
+    setMounted(true);
+  }, []);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -172,11 +178,11 @@ export default function QrScannerModal({
     };
   }, [isOpen, onScan]);
 
-  if (!isOpen) return null;
+  if (!isOpen || !mounted) return null;
 
-  return (
-    <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-md flex items-center justify-center p-4 animate-fadeIn">
-      <div className="bg-slate-900 border border-sky-500/40 rounded-3xl max-w-sm w-full p-5 space-y-4 shadow-2xl relative">
+  return createPortal(
+    <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-md flex items-center justify-center p-4 overflow-hidden overscroll-none animate-fadeIn">
+      <div className="bg-slate-900 border border-sky-500/40 rounded-3xl max-w-sm w-full max-h-[90dvh] overflow-y-auto overscroll-contain p-5 space-y-4 shadow-2xl relative">
         <div className="flex items-center justify-between gap-2">
           <h3 className="text-sm font-black text-white flex items-center gap-2">
             <span>📷</span>
@@ -226,6 +232,7 @@ export default function QrScannerModal({
           Скасувати
         </button>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }

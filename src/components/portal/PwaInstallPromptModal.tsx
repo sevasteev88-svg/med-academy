@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useEffect, useCallback } from "react";
+import { createPortal } from "react-dom";
 
 interface Props {
   forceOpen?: boolean;
@@ -24,12 +25,17 @@ export default function PwaInstallPromptModal({
   cleanPath,
   copyEntryUrl,
 }: Props) {
+  const [mounted, setMounted] = useState(false);
   const [internalOpen, setInternalOpen] = useState(false);
   const [isIos, setIsIos] = useState(false);
   const [isInAppBrowser, setIsInAppBrowser] = useState(false);
   const [deferredPrompt, setDeferredPrompt] = useState<any>(null);
   const [isStandalone, setIsStandalone] = useState(false);
   const [copied, setCopied] = useState(false);
+
+  useEffect(() => {
+    setMounted(true);
+  }, []);
 
   const isOpen = Boolean(externalOpen) || internalOpen;
 
@@ -122,7 +128,7 @@ export default function PwaInstallPromptModal({
     } catch {}
   };
 
-  if (!isOpen || isStandalone) {
+  if (!isOpen || isStandalone || !mounted) {
     return null;
   }
 
@@ -131,9 +137,9 @@ export default function PwaInstallPromptModal({
       ? "Щоб сімейний кабінет завжди відкривався в один дотик"
       : "Для швидкого входу без повторного сканування";
 
-  return (
-    <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-4 animate-fadeIn">
-      <div className="bg-slate-900 border border-sky-500/40 rounded-3xl max-w-sm w-full p-6 text-center space-y-4 shadow-2xl relative">
+  return createPortal(
+    <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-4 overflow-hidden overscroll-none animate-fadeIn">
+      <div className="bg-slate-900 border border-sky-500/40 rounded-3xl max-w-sm w-full max-h-[90dvh] overflow-y-auto overscroll-contain p-6 text-center space-y-4 shadow-2xl relative">
         <button
           type="button"
           onClick={handleClose}
@@ -242,6 +248,7 @@ export default function PwaInstallPromptModal({
           </button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }

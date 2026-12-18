@@ -199,6 +199,9 @@ export default function RehabPortalClient({
   const [wearableSleepEff, setWearableSleepEff] = useState<number | "">("");
 
   const [isSubmitted, setIsSubmitted] = useState<boolean>(false);
+  const [todayWellness, setTodayWellness] = useState<any | null>(
+    initialSessionData?.player?.todayWellness ?? null
+  );
   const [isSubmitting, startSubmit] = useTransition();
 
   // Стан підключення Telegram-бота футболістом
@@ -267,6 +270,7 @@ export default function RehabPortalClient({
     setFreshnessLevel(null);
     setMuscleSoreness(null);
     setStressLevel(null);
+    setTodayWellness(player.todayWellness ?? null);
 
     // Квести відновлення: прибираємо загальні цифри, додаємо тільки призначене лікарем
     const customQuests = buildRecoveryQuests({
@@ -426,14 +430,17 @@ export default function RehabPortalClient({
 
   const primaryInjury = authenticatedPlayer?.injuries?.[0];
   const isHealthyProfile = !primaryInjury;
+  const isTodayWellnessByParent = todayWellness?.source === "parent_portal";
 
   // 1. Валідація обов'язкових полів: перевірка, що користувач обрав значення в кожному полі
   const missingFields = useMemo(() => {
     const list: string[] = [];
-    if (sleepQuality === null) list.push("Якість сну");
-    if (freshnessLevel === null) list.push("Свіжість");
-    if (muscleSoreness === null) list.push("Біль у м'язах після тренування");
-    if (stressLevel === null) list.push("Рівень стресу");
+    if (!isTodayWellnessByParent) {
+      if (sleepQuality === null) list.push("Якість сну");
+      if (freshnessLevel === null) list.push("Свіжість");
+      if (muscleSoreness === null) list.push("Біль у м'язах після тренування");
+      if (stressLevel === null) list.push("Рівень стресу");
+    }
 
     if (primaryInjury) {
       if (vasScore === null) list.push("Рівень болю (ВАШ)");
@@ -453,6 +460,7 @@ export default function RehabPortalClient({
 
     return list;
   }, [
+    isTodayWellnessByParent,
     sleepQuality,
     freshnessLevel,
     muscleSoreness,
@@ -554,12 +562,13 @@ export default function RehabPortalClient({
         })),
         completed_quests: quests.filter((q) => q.completed).map((q) => q.id),
         psychological_readiness: psychReadiness,
-        sleep_quality: sleepQuality!,
-        freshness_level: freshnessLevel!,
-        fatigue_level: 6 - freshnessLevel!, // Збереження зворотної сумісності для legacy логів
-        muscle_soreness: muscleSoreness!,
-        soreness_location: muscleSoreness! <= 3 ? sorenessLocation : undefined,
-        stress_level: stressLevel!,
+        sleep_quality: sleepQuality ?? todayWellness?.sleep_quality ?? 4,
+        freshness_level: freshnessLevel ?? todayWellness?.fatigue ?? 4,
+        fatigue_level: 6 - (freshnessLevel ?? todayWellness?.fatigue ?? 4), // Збереження зворотної сумісності для legacy логів
+        muscle_soreness: muscleSoreness ?? todayWellness?.soreness ?? 4,
+        soreness_location:
+          (muscleSoreness ?? todayWellness?.soreness ?? 4) <= 3 ? sorenessLocation : undefined,
+        stress_level: stressLevel ?? todayWellness?.stress ?? 4,
         player_comment: playerComment.trim() || undefined,
         wearable_data:
           hasWearableData && wearableRecovery !== ""
@@ -1429,6 +1438,22 @@ export default function RehabPortalClient({
               />
             )}
 
+            {/* Якщо батьки вже заповнили ранкове самопочуття і немає активної травми — ховаємо перемикач і компактну форму */}
+            {!primaryInjury && isTodayWellnessByParent ? (
+              <PlayerWellnessQuiz
+                key={authenticatedPlayer.id}
+                playerId={authenticatedPlayer.id}
+                playerName={`${authenticatedPlayer.last_name || ""} ${authenticatedPlayer.first_name || ""}`.trim()}
+                initialEntry={todayWellness}
+                source="player"
+                doctorContact={doctorContact}
+                onSuccess={(entry) => {
+                  setTodayWellness(entry);
+                  setIsSubmitted(true);
+                }}
+              />
+            ) : (
+              <>
             {/* Перемикач режимів: Quiz vs Швидка форма (як у розділі велнес) */}
             <div className="flex items-center justify-between p-1 bg-slate-950/80 rounded-2xl border border-sky-500/20 shadow-md">
               <button
@@ -1472,9 +1497,11 @@ export default function RehabPortalClient({
                 key={authenticatedPlayer.id}
                 playerId={authenticatedPlayer.id}
                 playerName={`${authenticatedPlayer.last_name || ""} ${authenticatedPlayer.first_name || ""}`.trim()}
+                initialEntry={todayWellness}
                 source="player"
                 doctorContact={doctorContact}
-                onSuccess={() => {
+                onSuccess={(entry) => {
+                  setTodayWellness(entry);
                   setIsSubmitted(true);
                 }}
               />
@@ -1622,6 +1649,14 @@ export default function RehabPortalClient({
             )}
 
             {/* 2. Щоденне самопочуття: єдине узгоджене спрямування (5 = найкраще у всіх 4 шкалах) */}
+            {isTodayWellnessByParent ? (
+              <div className="p-3.5 rounded-2xl bg-emerald-950/35 border border-emerald-500/40 text-xs text-emerald-200 flex items-center gap-2.5">
+                <span className="text-lg shrink-0">👨‍👩‍👦</span>
+                <span>
+                  ✅ Ранкове самопочуття за сьогодні вже заповнили батьки. Нижче ти можеш надіслати лише звіт щодо травми та вправ ЛФК.
+                </span>
+              </div>
+            ) : (
             <div className="p-3.5 rounded-2xl bg-slate-950/70 border border-sky-500/20 space-y-3">
               <div className="flex items-center justify-between border-b border-slate-800/80 pb-2">
                 <span className="text-xs font-bold text-sky-300 flex items-center gap-1.5">
@@ -1776,6 +1811,7 @@ export default function RehabPortalClient({
                 </div>
               )}
             </div>
+            )}
 
             {/* 3 & 13. Оцінка тренування без жаргону (Session-RPE / ACWR замінено зрозумілими словами для підлітків) */}
             <div className="p-3.5 rounded-2xl bg-slate-950/70 border border-amber-500/25 space-y-3">
@@ -2122,6 +2158,8 @@ export default function RehabPortalClient({
               )}
             </div>
           </form>
+            )}
+              </>
             )}
           </div>
         )}

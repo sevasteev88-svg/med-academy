@@ -142,3 +142,41 @@ test("Parent Portal: captures parent full name & phone into guardians and suppor
   assert.ok(portalActions.includes("submitParentContactProfileAction"));
   assert.ok(portalActions.includes('.from("guardians")'));
 });
+
+test("Parent Portal: parent-filled wellness is preserved and locked in player cabinet", () => {
+  const wellnessActions = fs.readFileSync(
+    path.join(process.cwd(), "src/actions/wellness-entry-actions.ts"),
+    "utf8"
+  );
+  assert.ok(wellnessActions.includes("isParentFilledSurveyRow"));
+  assert.ok(wellnessActions.includes('source: isParentFilledSurveyRow(surveyRow) ? "parent_portal" : entryRow.source'));
+  assert.ok(wellnessActions.includes("Ранкове самопочуття за сьогодні вже заповнили батьки."));
+
+  const rehabActions = fs.readFileSync(
+    path.join(process.cwd(), "src/actions/rehab-portal-action.ts"),
+    "utf8"
+  );
+  assert.ok(rehabActions.includes("todayWellness"));
+  assert.ok(rehabActions.includes("isFilledByParent"));
+
+  const parentActions = fs.readFileSync(
+    path.join(process.cwd(), "src/actions/parent-portal-actions.ts"),
+    "utf8"
+  );
+  assert.ok(parentActions.includes("Boolean(todaySurvey || todayEntry)"));
+
+  const quiz = fs.readFileSync(
+    path.join(process.cwd(), "src/components/wellness/PlayerWellnessQuiz.tsx"),
+    "utf8"
+  );
+  assert.ok(quiz.includes("Ранкове самопочуття вже заповнили батьки"));
+  assert.ok(quiz.includes("existingEntry.source === \"parent_portal\""));
+  assert.ok(quiz.includes("Сьогоднішнє самопочуття вже надіслано"));
+
+  const rehabClient = fs.readFileSync(
+    path.join(process.cwd(), "src/components/portal/RehabPortalClient.tsx"),
+    "utf8"
+  );
+  assert.ok(rehabClient.includes("isTodayWellnessByParent"));
+  assert.ok(rehabClient.includes("initialEntry={todayWellness}"));
+});

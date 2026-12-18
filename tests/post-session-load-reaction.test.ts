@@ -1,5 +1,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
 import {
   SORENESS_LOCATIONS,
   BORG_CR10_SCALE,
@@ -115,5 +117,32 @@ describe("Пост-тренувальна та післяматчева реак
     assert.ok(text.includes("2026-11-06"));
     assert.ok(text.includes("https://med.fc-chornomorets.com/rehab-portal"));
     assert.ok(text.includes("Оцінити"));
+  });
+
+  it("7. Модалки кабінету гравця рендеряться через portal і мають коректну мобільну прокрутку", () => {
+    const rpeModal = fs.readFileSync(
+      path.join(process.cwd(), "src/components/portal/PostSessionFeedbackModal.tsx"),
+      "utf8"
+    );
+    assert.match(rpeModal, /createPortal\(/);
+    assert.match(rpeModal, /document\.body\.style\.overflow\s*=\s*"hidden"/);
+    assert.match(rpeModal, /max-h-\[88dvh\]/);
+    assert.match(rpeModal, /flex-1 min-h-0 overflow-y-auto overscroll-contain/);
+    assert.match(rpeModal, /shrink-0/);
+
+    const pwaModal = fs.readFileSync(
+      path.join(process.cwd(), "src/components/portal/PwaInstallPromptModal.tsx"),
+      "utf8"
+    );
+    assert.match(pwaModal, /createPortal\(/);
+    assert.match(pwaModal, /max-h-\[90dvh\]/);
+    assert.match(pwaModal, /overscroll-contain/);
+
+    const qrModal = fs.readFileSync(
+      path.join(process.cwd(), "src/components/portal/QrScannerModal.tsx"),
+      "utf8"
+    );
+    assert.match(qrModal, /createPortal\(/);
+    assert.match(qrModal, /max-h-\[90dvh\]/);
   });
 });

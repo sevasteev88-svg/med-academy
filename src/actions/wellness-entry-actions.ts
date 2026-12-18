@@ -92,11 +92,26 @@ export async function checkPlayerWellnessAccessAction(playerId: string): Promise
   };
 }
 
+function isParentFilledSurveyRow(row: any): boolean {
+  if (!row) return false;
+  if (row.filled_by === "parent") return true;
+  if (row.notes && typeof row.notes === "string" && row.notes.startsWith("{")) {
+    try {
+      const extra = JSON.parse(row.notes);
+      if (extra?.source === "parent_portal" || extra?.filled_by === "parent") {
+        return true;
+      }
+    } catch {}
+  }
+  return false;
+}
+
 function mapWellnessSurveyRow(s: any, clubId: string): WellnessEntry {
   let extra: any = {};
   if (s.notes && typeof s.notes === "string" && s.notes.startsWith("{")) {
     try { extra = JSON.parse(s.notes); } catch {}
   }
+  const filledByParent = isParentFilledSurveyRow(s);
   return {
     id: s.id,
     club_id: s.club_id || clubId,
@@ -118,7 +133,7 @@ function mapWellnessSurveyRow(s: any, clubId: string): WellnessEntry {
     illness_comment: extra.illness_comment || extra.illnessComment || null,
     comment: extra.comment || (s.notes?.startsWith("{") ? null : s.notes),
     submitted_at: s.created_at,
-    source: extra.source || "player",
+    source: filledByParent ? "parent_portal" : (extra.source || "player"),
     doctor_recommendation: extra.doctor_recommendation || extra.doctorRecommendation || null,
   };
 }
@@ -140,31 +155,58 @@ export async function getTodayWellnessEntryForPlayerAction(playerId: string): Pr
   const today = getClubDate(timezone);
   const supabase = createAdminClient();
 
-  // 1. Спершу перевіряємо таблицю wellness_entries
+  // 1. Паралельно перевіряємо wellness_entries та wellness_surveys,
+  // щоб зберегти позначку source='parent_portal' (оскільки в wellness_entries CHECK обмежує source)
   try {
-    const { data } = await supabase
-      .from("wellness_entries")
-      .select("*")
-      .eq("player_id", playerId)
-      .eq("date", today)
-      .maybeSingle();
+    const [entryRes, surveyRes] = await Promise.all([
+      supabase
+        .from("wellness_entries")
+        .select("*")
+        .eq("player_id", playerId)
+        .eq("date", today)
+        .maybeSingle(),
+      supabase
+        .from("wellness_surveys")
+        .select("*")
+        .eq("player_id", playerId)
+        .eq("date", today)
+        .maybeSingle(),
+    ]);
 
-    if (data) {
-      return { entry: data as WellnessEntry, today, timezone };
+    const entryRow = entryRes.data as WellnessEntry | null;
+    const surveyRow = surveyRes.data as any;
+
+    if (entryRow) {
+      if (surveyRow) {
+        const mappedSurvey = mapWellnessSurveyRow(surveyRow, clubId);
+        return {
+          entry: {
+            ...entryRow,
+            source: isParentFilledSurveyRow(surveyRow) ? "parent_portal" : entryRow.source,
+            doctor_recommendation:
+              entryRow.doctor_recommendation || mappedSurvey.doctor_recommendation || null,
+            pain_symptoms:
+              entryRow.pain_symptoms && entryRow.pain_symptoms.length > 0
+                ? entryRow.pain_symptoms
+                : mappedSurvey.pain_symptoms || [],
+            pain_comment: entryRow.pain_comment || mappedSurvey.pain_comment || null,
+            body_temperature:
+              entryRow.body_temperature ?? mappedSurvey.body_temperature ?? null,
+            illness_symptoms:
+              entryRow.illness_symptoms && entryRow.illness_symptoms.length > 0
+                ? entryRow.illness_symptoms
+                : mappedSurvey.illness_symptoms || [],
+            illness_comment: entryRow.illness_comment || mappedSurvey.illness_comment || null,
+          },
+          today,
+          timezone,
+        };
+      }
+      return { entry: entryRow, today, timezone };
     }
-  } catch {}
 
-  // 1b. Перевіряємо таблицю wellness_surveys у Supabase
-  try {
-    const { data: s } = await supabase
-      .from("wellness_surveys")
-      .select("*")
-      .eq("player_id", playerId)
-      .eq("date", today)
-      .maybeSingle();
-
-    if (s) {
-      return { entry: mapWellnessSurveyRow(s, clubId), today, timezone };
+    if (surveyRow) {
+      return { entry: mapWellnessSurveyRow(surveyRow, clubId), today, timezone };
     }
   } catch {}
 
@@ -237,6 +279,22 @@ export async function submitWellnessEntryAction(input: SubmitWellnessEntryInput)
   }
 
   const supabase = createAdminClient();
+
+  // 3b. Забороняємо гравцю перезаписувати ранкове самопочуття, якщо його вже внесли батьки
+  if (input.source === "player") {
+    try {
+      const { data: existingSurvey } = await supabase
+        .from("wellness_surveys")
+        .select("id, filled_by, notes")
+        .eq("player_id", input.playerId)
+        .eq("date", targetDate)
+        .maybeSingle();
+
+      if (isParentFilledSurveyRow(existingSurvey)) {
+        return { error: "Ранкове самопочуття за сьогодні вже заповнили батьки." };
+      }
+    } catch {}
+  }
 
   const entryPayload: WellnessEntry = {
     id: `well_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,

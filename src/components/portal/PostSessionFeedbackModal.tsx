@@ -1,6 +1,7 @@
 "use client";
 
-import React, { useState, useTransition } from "react";
+import React, { useEffect, useState, useTransition } from "react";
+import { createPortal } from "react-dom";
 import {
   type TrainingSessionType,
   type RpeScore,
@@ -29,6 +30,7 @@ export default function PostSessionFeedbackModal({
   onSaved,
 }: Props) {
   const [isPending, startTransition] = useTransition();
+  const [mounted, setMounted] = useState(false);
   const [isSavedSuccessfully, setIsSavedSuccessfully] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
@@ -55,7 +57,51 @@ export default function PostSessionFeedbackModal({
     initialSession?.feedback?.notes || ""
   );
 
-  if (!isOpen) return null;
+  useEffect(() => {
+    setMounted(true);
+  }, []);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    setIsSavedSuccessfully(false);
+    setErrorMsg(null);
+    setSuccessMsg(null);
+    setSessionType(initialSession?.sessionType || "training_team");
+    setDurationMinutes(
+      initialSession?.durationMinutes || (initialSession?.opponent ? 90 : 75)
+    );
+    setPlayerRpe(
+      initialSession?.playerRpe !== undefined && initialSession?.playerRpe !== null
+        ? (initialSession.playerRpe as RpeScore)
+        : null
+    );
+    setSelectedSoreness(initialSession?.feedback?.sorenessLocations || []);
+    setHasContusion(Boolean(initialSession?.feedback?.hasContusion));
+    setNotes(initialSession?.feedback?.notes || "");
+  }, [isOpen, initialSession]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const prevBodyOverflow = document.body.style.overflow;
+    const prevHtmlOverflow = document.documentElement.style.overflow;
+    document.body.style.overflow = "hidden";
+    document.documentElement.style.overflow = "hidden";
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !isPending && !isSavedSuccessfully) {
+        onClose();
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+
+    return () => {
+      document.body.style.overflow = prevBodyOverflow;
+      document.documentElement.style.overflow = prevHtmlOverflow;
+      window.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [isOpen, onClose, isPending, isSavedSuccessfully]);
+
+  if (!isOpen || !mounted) return null;
 
   const toggleSoreness = (id: string) => {
     setSelectedSoreness((prev) =>
@@ -131,11 +177,18 @@ export default function PostSessionFeedbackModal({
   const currentRpeMeta = playerRpe !== null ? BORG_CR10_SCALE[playerRpe] : null;
   const calculatedWorkload = playerRpe !== null ? durationMinutes * playerRpe : null;
 
-  return (
-    <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 overflow-y-auto animate-in fade-in duration-150">
-      <div className="relative w-full max-w-lg bg-slate-900 border border-slate-700/80 rounded-3xl shadow-2xl overflow-hidden flex flex-col my-auto max-h-[92vh]">
+  return createPortal(
+    <div
+      className="fixed inset-0 z-50 bg-black/85 backdrop-blur-sm flex items-center justify-center p-2.5 sm:p-4 overflow-hidden overscroll-none animate-in fade-in duration-150"
+      onClick={(e) => {
+        if (e.target === e.currentTarget && !isPending && !isSavedSuccessfully) {
+          onClose();
+        }
+      }}
+    >
+      <div className="relative w-full max-w-lg bg-slate-900 border border-slate-700/80 rounded-3xl shadow-2xl overflow-hidden flex flex-col max-h-[88dvh] sm:max-h-[90dvh]">
         {/* Header */}
-        <div className="p-4 sm:p-5 border-b border-slate-800 bg-gradient-to-r from-slate-900 via-slate-850 to-slate-900 flex items-center justify-between">
+        <div className="shrink-0 p-4 sm:p-5 border-b border-slate-800 bg-gradient-to-r from-slate-900 via-slate-850 to-slate-900 flex items-center justify-between">
           <div className="flex items-center gap-3">
             <div className="w-10 h-10 rounded-2xl bg-amber-500/20 border border-amber-500/30 flex items-center justify-center text-xl">
               {sessionType === "match" ? "⚽" : "🏃"}
@@ -161,7 +214,10 @@ export default function PostSessionFeedbackModal({
         </div>
 
         {/* Scrollable Body */}
-        <div className="p-4 sm:p-5 overflow-y-auto space-y-5 text-slate-200">
+        <div
+          className="flex-1 min-h-0 overflow-y-auto overscroll-contain touch-pan-y p-4 sm:p-5 space-y-5 text-slate-200"
+          style={{ WebkitOverflowScrolling: "touch" }}
+        >
           {/* Error & Success Messages */}
           {errorMsg && (
             <div className="p-3 rounded-xl bg-rose-950/60 border border-rose-500/50 text-rose-300 text-xs flex items-center gap-2">
@@ -453,7 +509,7 @@ export default function PostSessionFeedbackModal({
         </div>
 
         {/* Footer Actions */}
-        <div className="p-4 sm:p-5 border-t border-slate-800 bg-slate-950 flex flex-col gap-3">
+        <div className="shrink-0 p-4 sm:p-5 border-t border-slate-800 bg-slate-950 flex flex-col gap-3">
           {errorMsg && (
             <div className="w-full p-2.5 rounded-xl bg-rose-950/80 border border-rose-500/60 text-rose-200 text-xs flex items-center justify-between gap-2 animate-in fade-in">
               <div className="flex items-center gap-2">
@@ -514,6 +570,7 @@ export default function PostSessionFeedbackModal({
           </div>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }

@@ -713,6 +713,87 @@ export async function getAuthorizedPlayerCabinetData() {
     clubSettings: (clubRowRes.data as any)?.settings || null,
   });
 
+  // 11. Сьогоднішня ранкова анкета самопочуття (з коректним визначенням заповнення батьками)
+  let todayWellness: any = null;
+  try {
+    const [entryRes, surveyRes] = await Promise.all([
+      supabase
+        .from("wellness_entries")
+        .select("*")
+        .eq("player_id", player.id)
+        .eq("date", todayClubDate)
+        .maybeSingle(),
+      supabase
+        .from("wellness_surveys")
+        .select("*")
+        .eq("player_id", player.id)
+        .eq("date", todayClubDate)
+        .maybeSingle(),
+    ]);
+
+    const entryRow = entryRes.data as any;
+    const surveyRow = surveyRes.data as any;
+
+    let extra: any = {};
+    if (surveyRow?.notes && typeof surveyRow.notes === "string" && surveyRow.notes.startsWith("{")) {
+      try {
+        extra = JSON.parse(surveyRow.notes);
+      } catch {}
+    }
+    const filledByParent = Boolean(
+      surveyRow &&
+        (surveyRow.filled_by === "parent" ||
+          extra?.source === "parent_portal" ||
+          extra?.filled_by === "parent")
+    );
+
+    if (entryRow) {
+      todayWellness = {
+        ...entryRow,
+        source: filledByParent ? "parent_portal" : entryRow.source,
+        doctor_recommendation:
+          entryRow.doctor_recommendation ||
+          extra?.doctor_recommendation ||
+          extra?.doctorRecommendation ||
+          null,
+      };
+    } else if (surveyRow) {
+      todayWellness = {
+        id: surveyRow.id,
+        club_id: surveyRow.club_id || playerClubId,
+        player_id: surveyRow.player_id,
+        date: surveyRow.date,
+        sleep_quality: surveyRow.sleep_quality,
+        fatigue: surveyRow.fatigue_level,
+        soreness: surveyRow.muscle_soreness,
+        stress: surveyRow.stress_level,
+        sleep_hours: extra.sleep_hours ?? null,
+        pain: Boolean(extra.pain),
+        pain_vas: extra.pain_vas ?? null,
+        pain_locations:
+          extra.pain_locations || (surveyRow.soreness_location ? [surveyRow.soreness_location] : []),
+        pain_symptoms: extra.pain_symptoms || extra.painSymptoms || [],
+        pain_comment: extra.pain_comment || extra.painComment || null,
+        illness: Boolean(extra.illness),
+        body_temperature: extra.body_temperature ?? extra.temperature ?? null,
+        illness_symptoms: extra.illness_symptoms || extra.illnessSymptoms || [],
+        illness_comment: extra.illness_comment || extra.illnessComment || null,
+        comment: extra.comment || (surveyRow.notes?.startsWith("{") ? null : surveyRow.notes),
+        submitted_at: surveyRow.created_at,
+        source: filledByParent ? "parent_portal" : (extra.source || "player"),
+        doctor_recommendation:
+          extra.doctor_recommendation || extra.doctorRecommendation || null,
+      };
+    } else {
+      const stored = (clubRowRes.data as any)?.settings?.wellness_entries_store?.[
+        `${player.id}_${todayClubDate}`
+      ];
+      if (stored) {
+        todayWellness = stored;
+      }
+    }
+  } catch {}
+
   return {
     success: true,
     mustChangePin: session.mustChangePin,
@@ -732,6 +813,7 @@ export async function getAuthorizedPlayerCabinetData() {
       prescribedSupplements,
       weeklySummary,
       todaySession,
+      todayWellness,
       nextTrainingTarget: rsvpContext.target,
       nextTrainingRsvp: rsvpContext.currentRsvp,
       doctorContact: {
@@ -878,6 +960,42 @@ export async function submitRehabCheckinAction(data: RehabCheckinData) {
     injury_id: targetInjuryId || "",
   };
 
+  // Перевіряємо, чи не заповнили ранкове самопочуття за сьогодні вже батьки
+  const clubTimezone = await getClubTimezone(clubId);
+  const clubToday = getClubDate(clubTimezone);
+  const checkDate = payload.date || clubToday;
+  let isFilledByParent = false;
+  try {
+    const { data: existingSurvey } = await supabase
+      .from("wellness_surveys")
+      .select("id, filled_by, notes")
+      .eq("player_id", data.player_id)
+      .eq("date", checkDate)
+      .maybeSingle();
+
+    if (existingSurvey) {
+      let extra: any = {};
+      if (
+        (existingSurvey as any).notes &&
+        typeof (existingSurvey as any).notes === "string" &&
+        (existingSurvey as any).notes.startsWith("{")
+      ) {
+        try {
+          extra = JSON.parse((existingSurvey as any).notes);
+        } catch {}
+      }
+      isFilledByParent = Boolean(
+        (existingSurvey as any).filled_by === "parent" ||
+          extra?.source === "parent_portal" ||
+          extra?.filled_by === "parent"
+      );
+    }
+  } catch {}
+
+  if (isFilledByParent && !targetInjuryId && (data.vas_score === undefined || data.vas_score === null)) {
+    return { error: "Ранкове самопочуття за сьогодні вже заповнили батьки." };
+  }
+
   // Зберігаємо безпосередньо в rehab_checkins
   try {
     await supabase.from("rehab_checkins").insert({
@@ -948,7 +1066,11 @@ export async function submitRehabCheckinAction(data: RehabCheckinData) {
   }
 
   // Щоденне самопочуття (Wellness) — єдине спрямування (1-5, де 5 = найкраще)
-  if (data.muscle_soreness !== undefined || data.stress_level !== undefined || data.freshness_level !== undefined) {
+  // Якщо батьки вже заповнили ранкове самопочуття, не перезаписуємо його (травмовані все одно зберігають LFK/VAS у rehab_checkins)
+  if (
+    !isFilledByParent &&
+    (data.muscle_soreness !== undefined || data.stress_level !== undefined || data.freshness_level !== undefined)
+  ) {
     const freshness = data.freshness_level ?? (data.fatigue_level ? 6 - data.fatigue_level : 4);
     const legacyFatigue = data.fatigue_level ?? (6 - freshness);
     const totalScore =
