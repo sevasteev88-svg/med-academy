@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { assertDoctor } from "@/lib/auth";
 import { logAudit } from "@/lib/audit";
 import { callAI, AI_DISCLAIMER } from "@/lib/ai";
+import { getClubAIConfig, resolveCallAIOverrides } from "@/lib/ai/club-ai-config";
 import {
   INJURY_TYPE_UA,
   LOCATION_UA,
@@ -9,6 +10,8 @@ import {
   SEVERITY_UA,
 } from "@/lib/constants";
 import { GROWTH_PHASE_LABELS } from "@/lib/phv-calculator";
+
+export const maxDuration = 60;
 
 /**
  * POST /api/ai/injury-patterns
@@ -37,11 +40,14 @@ export async function POST(request: NextRequest) {
       "Ти — провідний аналітик спортивної медицини юнацької футбольної академії. Працюєш суворо з агрегованими статистичними показниками. Твої правила: академічна обережність, жодних причинно-наслідкових тверджень (лише описова статистика), обов'язкова фіксація обмежень вибірки та неповноти даних.";
 
     // Виклик ШІ
+    const clubAi = await getClubAIConfig(user.clubId);
+    const { provider, model } = resolveCallAIOverrides(clubAi);
     const aiResult = await callAI({
       prompt,
       system,
       maxTokens: 5000,
-      temperature: 0.2,
+      provider,
+      model,
     });
 
     await logAudit({
@@ -49,6 +55,7 @@ export async function POST(request: NextRequest) {
       entity: "ai",
       entityId: "injury-patterns",
       meta: {
+        provider: aiResult.provider,
         model: aiResult.model,
         endpoint: "/api/ai/injury-patterns",
         sampleSize: aggregates.sampleSize ?? 0,

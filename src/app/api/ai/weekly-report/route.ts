@@ -3,7 +3,10 @@ import { createClient } from "@/utils/supabase/server";
 import { assertTeamStaff } from "@/lib/auth";
 import { logAudit } from "@/lib/audit";
 import { hasConsent } from "@/lib/consents";
-import { callAI, createAnonymizer, AI_DISCLAIMER } from "@/lib/ai";
+import { callAI, createAnonymizer, AI_DISCLAIMER, normalizeAIProvider } from "@/lib/ai";
+import { getClubAIConfig, resolveCallAIOverrides } from "@/lib/ai/club-ai-config";
+
+export const maxDuration = 60;
 
 /**
  * POST /api/ai/weekly-report
@@ -111,12 +114,18 @@ export async function POST(request: NextRequest) {
     const system =
       "Ти — провідний лікар спортивної медицини юнацької футбольної академії. Склади тижневий звіт для тренерського штабу чітко, лаконічно, з акцентом на профілактику та допуски.";
 
-    // 3. Єдиний виклик Claude API (п. 1.5.1)
+    // 3. Виклик єдиного AI-модуля (Gemini за замовчуванням / Claude за вибором)
+    const clubAi = await getClubAIConfig(user.clubId);
+    const { provider, model } = resolveCallAIOverrides(
+      clubAi,
+      normalizeAIProvider(data?.provider)
+    );
     const aiResult = await callAI({
       prompt,
       system,
       maxTokens: 4000,
-      temperature: 0.3,
+      provider,
+      model,
     });
 
     // 4. Регідрація імен у тексті для лікаря
@@ -127,6 +136,7 @@ export async function POST(request: NextRequest) {
       entity: "ai",
       entityId: "weekly-report",
       meta: {
+        provider: aiResult.provider,
         model: aiResult.model,
         endpoint: "/api/ai/weekly-report",
       },
@@ -137,6 +147,8 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({
       report: restoredText,
       disclaimer: AI_DISCLAIMER,
+      provider: aiResult.provider,
+      model: aiResult.model,
     });
   } catch (err: any) {
     console.error("Weekly report error:", err);

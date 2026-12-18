@@ -16,6 +16,8 @@ import {
   formatMedicalCaseLocation,
 } from "@/lib/constants";
 import { getPlayerAvailability } from "@/lib/availability";
+import { getServerAIProviderStatus, resolveAIProvider } from "@/lib/ai";
+import { getClubAIConfig } from "@/lib/ai/club-ai-config";
 
 function vasVariant(v: number): "ok"|"warn"|"danger" { if(v>=7)return"danger";if(v>=4)return"warn";return"ok"; }
 
@@ -26,7 +28,7 @@ export default async function WeeklyReportPage() {
   const now = new Date(); const weekAgo = new Date(now); weekAgo.setDate(weekAgo.getDate() - 7);
   const weekAgoStr = weekAgo.toISOString().split("T")[0];
 
-  const [teamsRes, newInjuriesRes, closedInjuriesRes, activeInjuriesRes, weekExamsRes, weekLogsRes, maturationRes, availability] = await Promise.all([
+  const [teamsRes, newInjuriesRes, closedInjuriesRes, activeInjuriesRes, weekExamsRes, weekLogsRes, maturationRes, availability, clubAi] = await Promise.all([
     supabase.from("teams").select("id, name, category, sort_order").eq("club_id", clubId).order("sort_order", { ascending: true }),
     supabase.from("injuries").select("*, players!inner ( first_name, last_name, teams!inner ( name ) )").eq("club_id", clubId).gte("date_of_injury", weekAgoStr).order("date_of_injury", { ascending: false }),
     supabase.from("injuries").select("*, players!inner ( first_name, last_name, teams!inner ( name ) )").eq("club_id", clubId).eq("status", "closed").gte("actual_return_date", weekAgoStr).order("actual_return_date", { ascending: false }),
@@ -35,7 +37,10 @@ export default async function WeeklyReportPage() {
     supabase.from("injury_logs").select("id").eq("club_id", clubId).gte("date", weekAgoStr),
     supabase.from("maturation_assessments").select("player_id, risk_zone, growth_phase, players!inner(first_name, last_name, teams!inner(name))").eq("club_id", clubId).in("risk_zone", ["red", "yellow"]).order("created_at", { ascending: false }).limit(10),
     getPlayerAvailability(clubId),
+    getClubAIConfig(clubId),
   ]);
+  const serverAiStatus = getServerAIProviderStatus();
+  const initialProvider = resolveAIProvider(clubAi.provider);
 
   const teams = teamsRes.data;
   const newInjuries = newInjuriesRes.data;
@@ -81,9 +86,16 @@ export default async function WeeklyReportPage() {
         <p className="text-xs text-slate-500 mt-1">Медичний штаб Академії · {weekStart} — {reportDate}</p>
       </div>
 
-      {/* ШІ Генератор тижневого звіту (Claude) */}
+      {/* ШІ Генератор тижневого звіту (Gemini / Claude) */}
       <div className="print:hidden">
-        <WeeklyReportAI data={aiData} />
+        <WeeklyReportAI
+          data={aiData}
+          aiConfig={{
+            defaultProvider: initialProvider,
+            hasGeminiKey: serverAiStatus.hasGeminiKey,
+            hasAnthropicKey: serverAiStatus.hasAnthropicKey,
+          }}
+        />
       </div>
 
       <section><h2 className="text-sm font-semibold text-slate-500 uppercase tracking-wider mb-3">Доступність складу</h2>

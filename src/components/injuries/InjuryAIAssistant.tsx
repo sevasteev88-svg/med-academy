@@ -92,7 +92,7 @@ export default function InjuryAIAssistant({
       }
 
       if (!json.recommendation) {
-        setError("Claude не повернув рекомендації. Перевірте ANTHROPIC_API_KEY.");
+        setError("ШІ не повернув рекомендації. Перевірте GEMINI_API_KEY або ANTHROPIC_API_KEY.");
         return;
       }
 
@@ -122,7 +122,7 @@ export default function InjuryAIAssistant({
           {loading ? (
             <span className="flex items-center justify-center gap-3">
               <Spinner />
-              Claude аналізує травму та профіль гравця…
+              ШІ аналізує травму та профіль гравця…
             </span>
           ) : (
             <span className="flex items-center justify-center gap-2">

@@ -13,6 +13,14 @@ import {
   decryptServerSecret,
   maskSecretValue,
 } from "@/lib/server-crypto";
+import {
+  type AIProvider,
+  getServerAIProviderStatus,
+  normalizeAIProvider,
+  resolveAIProvider,
+  resolveAnthropicModel,
+  resolveGeminiModel,
+} from "@/lib/ai";
 
 export interface ClubFullSettings {
   clubId: string;
@@ -34,6 +42,14 @@ export interface ClubFullSettings {
     maskedMedicalChatId: string;
     doctorTelegram: string;
     doctorPhone: string;
+  };
+  ai: {
+    provider: AIProvider;
+    isExplicitlySet: boolean;
+    geminiModel: string;
+    anthropicModel: string;
+    hasGeminiKey: boolean;
+    hasAnthropicKey: boolean;
   };
   teams: Array<{
     id: string;
@@ -175,6 +191,9 @@ export async function getComprehensiveClubSettingsAction(): Promise<{
     const decryptedToken = decryptServerSecret(rawEncryptedToken);
     const decryptedChatId = decryptServerSecret(rawEncryptedChatId);
     const decryptedMedicalChatId = decryptServerSecret(rawEncryptedMedicalChatId);
+    const serverAi = getServerAIProviderStatus();
+    const savedAi = (settings.ai || {}) as Record<string, any>;
+    const savedProvider = normalizeAIProvider(savedAi.provider);
 
     const teams = (teamsData || []).map((t: any) => ({
       id: t.id,
@@ -213,6 +232,18 @@ export async function getComprehensiveClubSettingsAction(): Promise<{
           doctorTelegram: settings.telegram?.doctor_telegram || "",
           doctorPhone: settings.telegram?.doctor_phone || "",
         },
+        ai: {
+          provider: savedProvider || resolveAIProvider(),
+          isExplicitlySet: Boolean(savedProvider),
+          geminiModel: resolveGeminiModel(
+            typeof savedAi.gemini_model === "string" ? savedAi.gemini_model : undefined
+          ),
+          anthropicModel: resolveAnthropicModel(
+            typeof savedAi.anthropic_model === "string" ? savedAi.anthropic_model : undefined
+          ),
+          hasGeminiKey: serverAi.hasGeminiKey,
+          hasAnthropicKey: serverAi.hasAnthropicKey,
+        },
         teams,
       },
     };
@@ -240,6 +271,9 @@ export async function saveComprehensiveClubSettingsAction(input: {
   newMedicalChatId?: string;
   doctorTelegram?: string;
   doctorPhone?: string;
+  aiProvider?: AIProvider;
+  geminiModel?: string;
+  anthropicModel?: string;
 }): Promise<{ success?: boolean; error?: string }> {
   const auth = await assertDoctor();
   if ("error" in auth) return { error: auth.error };
@@ -256,6 +290,7 @@ export async function saveComprehensiveClubSettingsAction(input: {
 
     const currentSettings = ((club as any)?.settings || {}) as Record<string, any>;
     const currentTelegram = (currentSettings.telegram || {}) as Record<string, any>;
+    const currentAi = (currentSettings.ai || {}) as Record<string, any>;
 
     // Шифруємо токен та чат, якщо надані нові значення
     let encryptedToken = currentTelegram.encrypted_token || "";
@@ -311,6 +346,19 @@ export async function saveComprehensiveClubSettingsAction(input: {
         bot_username: input.telegramBotUsername?.trim() || currentTelegram.bot_username || "",
         doctor_telegram: updatedDoctorTelegram,
         doctor_phone: updatedDoctorPhone,
+      },
+      ai: {
+        ...currentAi,
+        provider:
+          normalizeAIProvider(input.aiProvider) ??
+          normalizeAIProvider(currentAi.provider) ??
+          undefined,
+        gemini_model: input.geminiModel
+          ? resolveGeminiModel(input.geminiModel)
+          : currentAi.gemini_model,
+        anthropic_model: input.anthropicModel
+          ? resolveAnthropicModel(input.anthropicModel)
+          : currentAi.anthropic_model,
       },
     };
 
@@ -369,6 +417,7 @@ export async function saveComprehensiveClubSettingsAction(input: {
     revalidatePath("/admin/club-settings");
     revalidatePath("/");
     revalidatePath("/reports/matchday");
+    revalidatePath("/reports/weekly");
     revalidatePath("/rehab-portal");
 
     return { success: true };

@@ -328,7 +328,7 @@ export default function CoachBriefingClient({ teams, players, parentAlerts = [] 
                   <h3 className="text-sm font-bold text-white tracking-wide flex items-center gap-2">
                     Оперативне ШІ-Зведення для Головного Тренера
                     <span className="text-[10px] font-mono font-semibold px-2 py-0.5 rounded-full bg-sky-500/20 text-sky-300 border border-sky-500/30">
-                      Claude Sonnet
+                      Gemini / Claude AI
                     </span>
                   </h3>
                   <p className="text-[11px] text-slate-400">

@@ -3,6 +3,9 @@ import { assertTeamStaff, assertPlayerAccess } from "@/lib/auth";
 import { logAudit } from "@/lib/audit";
 import { hasConsent } from "@/lib/consents";
 import { callAI, createAnonymizer, AI_DISCLAIMER } from "@/lib/ai";
+import { getClubAIConfig, resolveCallAIOverrides } from "@/lib/ai/club-ai-config";
+
+export const maxDuration = 60;
 
 export async function POST(request: NextRequest) {
   // Авторизація та перевірка ролі штабу
@@ -137,12 +140,15 @@ ${safeHistory.map((m: any) => `${m.role === "user" ? "Питання штабу"
       prompt = anonymizer.anonymizeText(userQuery || "Зроби огляд стану гравця.");
     }
 
-    // Виклик єдиного модуля callAI (Claude API)
+    // Виклик єдиного модуля callAI (Gemini / Claude)
+    const clubAi = await getClubAIConfig(user.clubId);
+    const { provider, model } = resolveCallAIOverrides(clubAi);
     const aiResult = await callAI({
       prompt,
       system: systemInstruction,
       maxTokens: 4000,
-      temperature: 0.3,
+      provider,
+      model,
     });
 
     // Регідрація імен у відповіді
@@ -155,6 +161,7 @@ ${safeHistory.map((m: any) => `${m.role === "user" ? "Питання штабу"
       playerId: playerContext?.id,
       meta: {
         mode,
+        provider: aiResult.provider,
         model: aiResult.model,
         endpoint: "/api/ai/sports-intelligence",
       },
@@ -164,6 +171,7 @@ ${safeHistory.map((m: any) => `${m.role === "user" ? "Питання штабу"
 
     return NextResponse.json({
       answer: restoredText,
+      provider: aiResult.provider,
       model: aiResult.model,
       disclaimer: AI_DISCLAIMER,
     });

@@ -3,6 +3,14 @@
 import { useState } from "react";
 import TelegramDigestModal from "./TelegramDigestModal";
 
+type AIProviderChoice = "gemini" | "anthropic";
+
+type ReportAIConfig = {
+  defaultProvider: AIProviderChoice;
+  hasGeminiKey: boolean;
+  hasAnthropicKey: boolean;
+};
+
 type ReportData = {
   activeInjuries: any[];
   rehabInjuries: any[];
@@ -13,22 +21,36 @@ type ReportData = {
   unavailablePlayers: number;
 };
 
-export default function WeeklyReportAI({ data }: { data: ReportData }) {
+export default function WeeklyReportAI({
+  data,
+  aiConfig,
+}: {
+  data: ReportData;
+  aiConfig?: ReportAIConfig;
+}) {
   const [report, setReport] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const [selectedProvider, setSelectedProvider] = useState<AIProviderChoice>(
+    aiConfig?.defaultProvider ?? "gemini"
+  );
+  const [generatedMeta, setGeneratedMeta] = useState<{
+    provider?: string;
+    model?: string;
+  } | null>(null);
 
   async function generateReport() {
     setLoading(true);
     setError(null);
     setReport(null);
+    setGeneratedMeta(null);
 
     try {
       const res = await fetch("/api/ai/weekly-report", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(data),
+        body: JSON.stringify({ ...data, provider: selectedProvider }),
       });
 
       const text = await res.text();
@@ -46,11 +68,14 @@ export default function WeeklyReportAI({ data }: { data: ReportData }) {
       }
 
       if (!json.report) {
-        setError("ШІ не повернув текст звіту. Перевірте ANTHROPIC_API_KEY у налаштуваннях сервера.");
+        setError(
+          "ШІ не повернув текст звіту. Перевірте GEMINI_API_KEY / ANTHROPIC_API_KEY у налаштуваннях сервера."
+        );
         return;
       }
 
       setReport(json.report);
+      setGeneratedMeta({ provider: json.provider, model: json.model });
     } catch (err: any) {
       setError(`Не вдалось зʼєднатись: ${err?.message ?? "невідома помилка"}`);
     } finally {
@@ -96,6 +121,49 @@ export default function WeeklyReportAI({ data }: { data: ReportData }) {
         />
       </div>
 
+      {/* Перемикач ШІ-провайдера */}
+      <div className="flex flex-wrap items-center justify-between gap-2 bg-surface rounded-xl border border-slate-800 px-3.5 py-2.5">
+        <span className="text-xs text-slate-400 font-medium">
+          ШІ-провайдер для звіту:
+        </span>
+        <div className="inline-flex items-center gap-1 bg-slate-950 p-1 rounded-lg border border-slate-800">
+          <button
+            type="button"
+            disabled={loading}
+            onClick={() => setSelectedProvider("gemini")}
+            className={`px-3 py-1 rounded-md text-xs font-semibold transition-all flex items-center gap-1.5 ${
+              selectedProvider === "gemini"
+                ? "bg-brand-blue text-white shadow-sm"
+                : "text-slate-400 hover:text-white"
+            }`}
+          >
+            <span>✨ Gemini</span>
+            {aiConfig && !aiConfig.hasGeminiKey && (
+              <span className="text-[10px] text-amber-300" title="GEMINI_API_KEY не налаштований на сервері">
+                (немає ключа)
+              </span>
+            )}
+          </button>
+          <button
+            type="button"
+            disabled={loading}
+            onClick={() => setSelectedProvider("anthropic")}
+            className={`px-3 py-1 rounded-md text-xs font-semibold transition-all flex items-center gap-1.5 ${
+              selectedProvider === "anthropic"
+                ? "bg-amber-500 text-slate-950 shadow-sm"
+                : "text-slate-400 hover:text-white"
+            }`}
+          >
+            <span>🟠 Claude</span>
+            {aiConfig && !aiConfig.hasAnthropicKey && (
+              <span className="text-[10px] text-amber-300" title="ANTHROPIC_API_KEY не налаштований на сервері">
+                (немає ключа)
+              </span>
+            )}
+          </button>
+        </div>
+      </div>
+
       {/* Кнопка генерації */}
       {!report && (
         <button
@@ -108,6 +176,8 @@ export default function WeeklyReportAI({ data }: { data: ReportData }) {
               <Spinner />
               ШІ аналізує дані…
             </span>
+          ) : selectedProvider === "gemini" ? (
+            "🤖 Згенерувати тижневий звіт (Gemini)"
           ) : (
             "🤖 Згенерувати тижневий звіт (Claude)"
           )}
@@ -139,6 +209,11 @@ export default function WeeklyReportAI({ data }: { data: ReportData }) {
               {copied ? "✓ Скопійовано" : "📋 Копіювати"}
             </button>
             <TelegramDigestModal defaultMessage={telegramDigest} />
+            {generatedMeta?.model && (
+              <span className="ml-auto text-[11px] font-mono px-2.5 py-1 rounded-lg bg-slate-900 border border-slate-800 text-slate-400">
+                {generatedMeta.model}
+              </span>
+            )}
           </div>
 
           {/* Рендер Markdown */}

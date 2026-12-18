@@ -3,6 +3,9 @@ import { assertDoctor, assertPlayerAccess } from "@/lib/auth";
 import { logAudit } from "@/lib/audit";
 import { hasConsent } from "@/lib/consents";
 import { callAI, createAnonymizer, AI_DISCLAIMER } from "@/lib/ai";
+import { getClubAIConfig, resolveCallAIOverrides } from "@/lib/ai/club-ai-config";
+
+export const maxDuration = 60;
 
 /**
  * POST /api/ai/injury-assist
@@ -52,12 +55,15 @@ export async function POST(request: NextRequest) {
     const system =
       "Ти — провідний лікар спортивної медицини юнацької футбольної академії. Відповідай українською мовою згідно з протоколами FIFA/Aspetar. Це рекомендація AI — фінальне рішення за лікарем.";
 
-    // Єдиний модуль callAI на базі Claude API (п. 1.5.1)
+    // Єдиний модуль callAI (Gemini / Claude)
+    const clubAi = await getClubAIConfig(user.clubId);
+    const { provider, model } = resolveCallAIOverrides(clubAi);
     const aiResult = await callAI({
       prompt,
       system,
       maxTokens: 3000,
-      temperature: 0.3,
+      provider,
+      model,
     });
 
     // Регідрація (відновлення) реального імені для інтерфейсу лікаря
@@ -69,6 +75,7 @@ export async function POST(request: NextRequest) {
       entityId: "injury-assist",
       playerId: targetPlayerId,
       meta: {
+        provider: aiResult.provider,
         model: aiResult.model,
         endpoint: "/api/ai/injury-assist",
       },

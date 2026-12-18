@@ -22,6 +22,7 @@ import {
   SLEEP_DURATION_MIN_PLAUSIBLE_RANGE,
 } from "@/lib/wearables-constants";
 import { callAI } from "@/lib/ai";
+import { getClubAIConfig, resolveCallAIOverrides } from "@/lib/ai/club-ai-config";
 import { logAudit } from "@/lib/audit";
 import type {
   WearableEntry,
@@ -442,11 +443,17 @@ export async function parseWearableScreenshotAction(input: {
 - Якщо це Apple Watch: hrv_metric = "sdnn".
 - Якщо це Garmin: hrv_metric = "rmssd", device_score_name = "Body Battery" або "Sleep Score".`;
 
+    const { clubId } = await getPlayerClubTimezone(input.playerId);
+    const clubAi = await getClubAIConfig(clubId);
+    const { provider, model } = resolveCallAIOverrides(clubAi);
+
     const aiRes = await callAI({
       prompt,
       system:
         "Ви медично-спортивний асистент парсингу біометричних скріншотів. Повертайте суворо чистий JSON.",
-      temperature: 0.1,
+      provider,
+      model,
+      thinkingLevel: "low",
       image: {
         base64: input.imageBase64,
         mediaType: input.mediaType || "image/jpeg",

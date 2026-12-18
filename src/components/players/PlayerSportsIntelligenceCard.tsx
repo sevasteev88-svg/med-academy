@@ -114,7 +114,7 @@ export default function PlayerSportsIntelligenceCard({
                 ШІ-Спортивний Консультант
               </h3>
               <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-sky-500/20 text-sky-300 border border-sky-500/30 font-semibold uppercase">
-                Claude Sonnet
+                Gemini / Claude AI
               </span>
             </div>
             <p className="text-xs text-slate-400">

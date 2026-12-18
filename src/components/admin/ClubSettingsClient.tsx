@@ -12,8 +12,13 @@ import {
   type CsvImportResult,
 } from "@/actions/club-settings-actions";
 import CoachManagementSection from "./CoachManagementSection";
+import {
+  type AIProvider,
+  ANTHROPIC_MODEL_OPTIONS,
+  GEMINI_MODEL_OPTIONS,
+} from "@/lib/ai";
 
-type Tab = "general" | "protocol" | "telegram" | "teams" | "coaches" | "onboarding";
+type Tab = "general" | "protocol" | "telegram" | "ai" | "teams" | "coaches" | "onboarding";
 
 export default function ClubSettingsClient({
   initialSettings,
@@ -48,6 +53,11 @@ export default function ClubSettingsClient({
   );
   const [doctorTelegram, setDoctorTelegram] = useState(initialSettings.telegram.doctorTelegram);
   const [doctorPhone, setDoctorPhone] = useState(initialSettings.telegram.doctorPhone);
+
+  // AI Provider state
+  const [aiProvider, setAiProvider] = useState<AIProvider>(initialSettings.ai.provider);
+  const [geminiModel, setGeminiModel] = useState(initialSettings.ai.geminiModel);
+  const [anthropicModel, setAnthropicModel] = useState(initialSettings.ai.anthropicModel);
 
   // Teams state
   const [teams, setTeams] = useState(initialSettings.teams);
@@ -88,6 +98,9 @@ export default function ClubSettingsClient({
         newMedicalChatId: medicalChatId || undefined,
         doctorTelegram,
         doctorPhone,
+        aiProvider,
+        geminiModel,
+        anthropicModel,
       });
 
       if (res.success) {
@@ -271,6 +284,16 @@ export default function ClubSettingsClient({
           }`}
         >
           📲 Telegram (Шифрування)
+        </button>
+        <button
+          onClick={() => setActiveTab("ai")}
+          className={`px-4 py-2 rounded-xl text-xs font-semibold whitespace-nowrap transition-all min-h-[44px] ${
+            activeTab === "ai"
+              ? "bg-sky-500/20 text-sky-400 border border-sky-500/30"
+              : "text-slate-400 hover:bg-slate-800/60 hover:text-white"
+          }`}
+        >
+          🤖 ШІ-провайдер
         </button>
         <button
           onClick={() => setActiveTab("teams")}
@@ -872,6 +895,137 @@ export default function ClubSettingsClient({
 
       {/* Tab 5: Coaching Staff Management */}
       {activeTab === "coaches" && <CoachManagementSection />}
+
+      {/* Tab: AI Provider Settings */}
+      {activeTab === "ai" && (
+        <Card className="p-6 bg-slate-900/60 border-sky-500/15 space-y-6">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-800">
+            <div>
+              <h3 className="text-sm font-bold text-white uppercase tracking-wider flex items-center gap-2">
+                <span>🤖</span> Провайдер та модель ШІ-аналітики
+              </h3>
+              <p className="text-xs text-slate-400 mt-0.5">
+                Оберіть основний ШІ-рушій для тижневих звітів, аналізу травм, біометрії та консультацій штабу.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2 text-[11px]">
+              <span
+                className={`px-2.5 py-1 rounded-full border font-semibold ${
+                  initialSettings.ai.hasGeminiKey
+                    ? "bg-emerald-500/15 text-emerald-400 border-emerald-500/30"
+                    : "bg-amber-500/15 text-amber-300 border-amber-500/30"
+                }`}
+              >
+                Gemini: {initialSettings.ai.hasGeminiKey ? "Підключено" : "Ключ не заданий"}
+              </span>
+              <span
+                className={`px-2.5 py-1 rounded-full border font-semibold ${
+                  initialSettings.ai.hasAnthropicKey
+                    ? "bg-emerald-500/15 text-emerald-400 border-emerald-500/30"
+                    : "bg-amber-500/15 text-amber-300 border-amber-500/30"
+                }`}
+              >
+                Claude: {initialSettings.ai.hasAnthropicKey ? "Підключено" : "Ключ не заданий"}
+              </span>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <button
+              type="button"
+              onClick={() => setAiProvider("gemini")}
+              className={`text-left p-4 rounded-xl border transition-all ${
+                aiProvider === "gemini"
+                  ? "bg-sky-500/15 border-sky-400 shadow-lg shadow-sky-500/10"
+                  : "bg-slate-950/70 border-slate-800 hover:border-slate-700"
+              }`}
+            >
+              <div className="flex items-center justify-between mb-1.5">
+                <span className="text-sm font-bold text-white flex items-center gap-2">
+                  <span>✨</span> Google Gemini (за замовчуванням)
+                </span>
+                {aiProvider === "gemini" && (
+                  <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-sky-500 text-white">
+                    Активний
+                  </span>
+                )}
+              </div>
+              <p className="text-xs text-slate-400">
+                Використовує <code className="text-sky-300">{geminiModel}</code> через Interactions API з <code className="text-slate-300">store: false</code> (без збереження медданих на сервері).
+              </p>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setAiProvider("anthropic")}
+              className={`text-left p-4 rounded-xl border transition-all ${
+                aiProvider === "anthropic"
+                  ? "bg-amber-500/15 border-amber-400 shadow-lg shadow-amber-500/10"
+                  : "bg-slate-950/70 border-slate-800 hover:border-slate-700"
+              }`}
+            >
+              <div className="flex items-center justify-between mb-1.5">
+                <span className="text-sm font-bold text-white flex items-center gap-2">
+                  <span>🟠</span> Anthropic Claude
+                </span>
+                {aiProvider === "anthropic" && (
+                  <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-amber-500 text-slate-950">
+                    Активний
+                  </span>
+                )}
+              </div>
+              <p className="text-xs text-slate-400">
+                Використовує <code className="text-amber-300">{anthropicModel}</code> як резервний або основний клінічний провайдер.
+              </p>
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div>
+              <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+                Модель Google Gemini
+              </label>
+              <select
+                value={geminiModel}
+                onChange={(e) => setGeminiModel(e.target.value)}
+                className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-sky-500 min-h-[44px]"
+              >
+                {GEMINI_MODEL_OPTIONS.map((opt) => (
+                  <option key={opt.id} value={opt.id}>
+                    {opt.label} ({opt.id})
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+                Модель Anthropic Claude
+              </label>
+              <select
+                value={anthropicModel}
+                onChange={(e) => setAnthropicModel(e.target.value)}
+                className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-sky-500 min-h-[44px]"
+              >
+                {ANTHROPIC_MODEL_OPTIONS.map((opt) => (
+                  <option key={opt.id} value={opt.id}>
+                    {opt.label} ({opt.id})
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          <div className="p-3.5 rounded-xl bg-slate-950/80 border border-slate-800 text-xs text-slate-400 space-y-1">
+            <p className="text-slate-300 font-semibold">
+              💡 Про приватність та перемикання:
+            </p>
+            <p>
+              У Paid Tier Gemini (<code className="text-slate-300">gemini-4-neon</code>, включно з використанням кредитів Google AI Pro) дані не використовуються для навчання моделей, а прапор <code className="text-slate-300">store: false</code> забороняє зберігання історії запитів. Перемикання набуває чинності одразу після натискання «Зберегти налаштування».
+            </p>
+          </div>
+        </Card>
+      )}
 
       {/* Floating Toast Notification */}
       {toast && (
