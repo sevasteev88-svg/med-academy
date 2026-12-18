@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import TelegramDigestModal from "./TelegramDigestModal";
+import { isIllnessCase } from "@/lib/constants";
 
 type AIProviderChoice = "gemini" | "anthropic";
 
@@ -89,13 +90,17 @@ export default function WeeklyReportAI({
     year: "numeric",
   });
 
+  const sportInjuriesCount = data.activeInjuries.filter((i) => !isIllnessCase(i)).length;
+  const illnessesCount = data.activeInjuries.length - sportInjuriesCount;
+
   const telegramDigest = `🏥 *ТИЖНЕВИЙ РАПОРТ ДОСТУПНОСТІ СКЛАДУ*
 📅 *${todayStr}*
 
 📊 *Статус обойми академії:*
 🟢 Готові до тренувань/матчів: *${data.availablePlayers ?? 0}*
 🟡 Обмежене навантаження / реабілітація: *${data.rehabInjuries?.length ?? 0}*
-🔴 Травмовані (лазарет): *${data.activeInjuries?.length ?? 0}*
+🔴 Травмовані (лазарет): *${sportInjuriesCount}*
+🤒 Захворювання (ГРВІ / лікарняний): *${illnessesCount}*
 👥 Всього гравців: *${data.totalPlayers ?? 0}*
 
 🔒 _Повний клінічний звіт та плани відновлення доступні у закритій медичній системі._`;
@@ -110,8 +115,9 @@ export default function WeeklyReportAI({
   return (
     <div className="space-y-6">
       {/* Статистика вхідних даних */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-        <MiniStat label="Активні травми" value={data.activeInjuries.length} color="text-status-danger" />
+      <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
+        <MiniStat label="Активні травми" value={sportInjuriesCount} color="text-status-danger" />
+        <MiniStat label="Захворювання" value={illnessesCount} color="text-cyan-400" />
         <MiniStat label="Реабілітація" value={data.rehabInjuries.length} color="text-status-warn" />
         <MiniStat label="PHV/Ризик" value={data.maturationAlerts.length} color="text-status-warn" />
         <MiniStat

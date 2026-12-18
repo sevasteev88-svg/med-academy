@@ -5,6 +5,11 @@ import { logAudit } from "@/lib/audit";
 import { hasConsent } from "@/lib/consents";
 import { callAI, createAnonymizer, AI_DISCLAIMER, normalizeAIProvider } from "@/lib/ai";
 import { getClubAIConfig, resolveCallAIOverrides } from "@/lib/ai/club-ai-config";
+import {
+  buildWeeklyReportPrompt,
+  splitMedicalCases,
+  WEEKLY_REPORT_SYSTEM_PROMPT,
+} from "@/lib/ai/weekly-report-prompt";
 
 export const maxDuration = 60;
 
@@ -101,18 +106,22 @@ export async function POST(request: NextRequest) {
       teamClean: getTeamName(m),
     }));
 
-    const prompt = buildPrompt({
-      activeInjuries: formattedActive,
-      rehabInjuries: formattedRehab,
+    const { injuries: activeSportInjuries, illnesses: activeIllnesses } =
+      splitMedicalCases(formattedActive);
+    const { injuries: rehabSportInjuries, illnesses: rehabIllnesses } =
+      splitMedicalCases(formattedRehab);
+
+    const prompt = buildWeeklyReportPrompt({
+      activeInjuries: activeSportInjuries,
+      activeIllnesses,
+      rehabInjuries: rehabSportInjuries,
+      rehabIllnesses,
       upcomingReturns: formattedReturns,
       maturationAlerts: formattedMaturation,
       totalPlayers: data.totalPlayers,
       availablePlayers: data.availablePlayers,
       unavailablePlayers: data.unavailablePlayers,
     });
-
-    const system =
-      "Ти — провідний лікар спортивної медицини юнацької футбольної академії. Склади тижневий звіт для тренерського штабу чітко, лаконічно, з акцентом на профілактику та допуски.";
 
     // 3. Виклик єдиного AI-модуля (Gemini за замовчуванням / Claude за вибором)
     const clubAi = await getClubAIConfig(user.clubId);
@@ -122,7 +131,7 @@ export async function POST(request: NextRequest) {
     );
     const aiResult = await callAI({
       prompt,
-      system,
+      system: WEEKLY_REPORT_SYSTEM_PROMPT,
       maxTokens: 4000,
       provider,
       model,
@@ -157,80 +166,4 @@ export async function POST(request: NextRequest) {
       { status: 500 }
     );
   }
-}
-
-function buildPrompt(data: any): string {
-  const today = new Date().toLocaleDateString("uk-UA", {
-    weekday: "long",
-    year: "numeric",
-    month: "long",
-    day: "numeric",
-  });
-
-  return `Ти — AI-асистент медичного штабу юнацької футбольної академії.
-Склади тижневий медичний звіт для тренерського штабу українською мовою.
-
-Дата звіту: ${today}
-
-## Дані для звіту:
-
-### Активні травми (${data.activeInjuries?.length ?? 0}):
-${formatInjuries(data.activeInjuries)}
-
-### Реабілітація (${data.rehabInjuries?.length ?? 0}):
-${formatInjuries(data.rehabInjuries)}
-
-### Найближчі повернення:
-${formatReturns(data.upcomingReturns)}
-
-### Моніторинг росту (PHV):
-${formatMaturation(data.maturationAlerts)}
-
-### Загальна статистика:
-- Всього гравців: ${data.totalPlayers ?? 0}
-- Доступних: ${data.availablePlayers ?? 0}
-- Недоступних: ${data.unavailablePlayers ?? 0}
-
-## Вимоги до звіту:
-
-1. **Резюме** — 2-3 речення про загальну ситуацію
-2. **Доступність** — хто НЕ може тренуватись/грати, чому, скільки ще
-3. **Повернення** — хто повертається цього тижня, з рекомендаціями
-4. **Червона зона** — гравці з ВАШ ≥ 7, потребують уваги
-5. **Матурація** — гравці у фазі PHV або червоній зоні ризику, рекомендації щодо навантажень
-6. **Рекомендації тренерам** — конкретні поради: кого берегти, кому знизити навантаження, на що звернути увагу
-
-Пиши стисло, конкретно, без води, використовуючи коди гравців.
-Формат: Markdown з заголовками ##.
-Мова: українська.`;
-}
-
-function formatInjuries(injuries: any[] | undefined): string {
-  if (!injuries?.length) return "Немає";
-  return injuries
-    .map(
-      (inj) =>
-        `- ${inj.pseudo} (${inj.teamClean}, ${inj.position ?? ""}): ${inj.location}, ${inj.severity}, ВАШ ${inj.vas_score ?? inj.vasScore}/10, очікуване повернення: ${inj.expected_return_date ?? inj.expectedReturn ?? "не визначено"}`
-    )
-    .join("\n");
-}
-
-function formatReturns(returns: any[] | undefined): string {
-  if (!returns?.length) return "Немає запланованих повернень";
-  return returns
-    .map(
-      (r) =>
-        `- ${r.pseudo} (${r.teamClean}): ${r.location}, очікуване повернення: ${r.expected_return_date ?? r.expectedReturn}`
-    )
-    .join("\n");
-}
-
-function formatMaturation(alerts: any[] | undefined): string {
-  if (!alerts?.length) return "Немає даних або всі в зеленій зоні";
-  return alerts
-    .map(
-      (a) =>
-        `- ${a.pseudo} (${a.teamClean}): фаза ${a.growth_phase ?? a.growthPhase}, зона ризику: ${a.risk_zone ?? a.riskZone}`
-    )
-    .join("\n");
 }

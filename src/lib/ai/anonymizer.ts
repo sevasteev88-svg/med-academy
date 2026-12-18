@@ -135,6 +135,42 @@ export class Anonymizer {
     if (!text) return "";
     let restored = text;
 
+    const codeToReal = new Map<string, string>();
+    for (const [pseudo, realName] of this.pseudoToReal.entries()) {
+      const match = /^Гравець\s+([A-Z]{1,3})$/.exec(pseudo);
+      if (match) {
+        codeToReal.set(match[1], realName);
+      }
+    }
+
+    // 1. Групові відмінки виду «Гравців C, D та E», «Гравці A і B», «Гравцям C, D, E»
+    restored = restored.replace(
+      /(?<![\p{L}\p{N}_])Гравц(?:ів|ям|ями|ях|і)\s+([A-Z]{1,3}(?:\s*(?:,|та|і|й)\s*[A-Z]{1,3})+)(?![\p{L}\p{N}_])/gu,
+      (fullMatch, listPart: string) => {
+        const tokens = listPart.match(/[A-Z]{1,3}/g) ?? [];
+        if (tokens.length === 0 || !tokens.every((t) => codeToReal.has(t))) {
+          return fullMatch;
+        }
+        return listPart.replace(/[A-Z]{1,3}/g, (code) => codeToReal.get(code)!);
+      }
+    );
+
+    // 2. Одиничні відмінки «Гравець A», «Гравця B», «Гравцю C», «Гравцем D»
+    const sortedCodes = Array.from(codeToReal.entries()).sort(
+      (a, b) => b[0].length - a[0].length
+    );
+    for (const [code, realName] of sortedCodes) {
+      const escapedCode = code.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      restored = restored.replace(
+        new RegExp(
+          `(?<![\\p{L}\\p{N}_])(?:Гравець|Гравця|Гравцю|Гравцеві|Гравцем|Гравці)\\s+${escapedCode}(?![\\p{L}\\p{N}_])`,
+          "gu"
+        ),
+        realName
+      );
+    }
+
+    // 3. Fallback для будь-яких інших псевдонімів
     const sortedPseudos = Array.from(this.pseudoToReal.entries()).sort(
       (a, b) => b[0].length - a[0].length
     );
