@@ -10,6 +10,7 @@ import type {
   Fifa11ComplianceSummary,
 } from "@/types/workload";
 import { calculateAcwr, calculateFifa11Compliance } from "@/types/workload";
+import { normalizeWorkloadSessionRow } from "@/lib/workload-session-utils";
 
 export const metadata = {
   title: "Моніторинг навантажень (Session-RPE & ACWR) · Штаб команди",
@@ -69,7 +70,7 @@ export default async function WorkloadPage({
       .order("date", { ascending: false });
 
     if (directSessions && directSessions.length > 0) {
-      workloadEntries = directSessions as any;
+      workloadEntries = directSessions.map((s) => normalizeWorkloadSessionRow(s)) as any;
     } else {
       // Fallback: читаємо з injury_logs [WORKLOAD]
       let logsQuery = supabase

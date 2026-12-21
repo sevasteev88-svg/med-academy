@@ -59,7 +59,7 @@ export type SessionRpeEntry = {
   attendance_status?: AttendanceStatus;
   absence_reason?: string | null;
   fifa11_status?: Fifa11Status;
-  session_source?: "manual" | "microcycle_plan";
+  session_source?: "manual" | "microcycle_plan" | "telegram_bot" | "telegram_miniapp";
   workload_au: number;
   notes?: string | null;
   created_at: string;
@@ -161,7 +161,7 @@ export type SaveTeamTrainingInput = {
   fifa11Status?: Fifa11Status;
   sessionNotes?: string;
   notifyTelegram?: boolean;
-  sessionSource?: "manual" | "microcycle_plan";
+  sessionSource?: "manual" | "microcycle_plan" | "telegram_bot" | "telegram_miniapp";
   players: {
     playerId: string;
     isPresent: boolean;

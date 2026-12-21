@@ -17,6 +17,11 @@ import { getPlayerSession } from "@/lib/player-auth";
 import { getClubDate, getClubTimezone } from "@/lib/club-timezone";
 import { sendPostSessionRemindersInternal } from "@/lib/telegram-reminders-server";
 import { getTeamTrainingRsvpsForDate } from "@/lib/training-rsvp-server";
+import {
+  buildWorkloadSessionRecord,
+  extractExistingPlayerFeedback,
+  normalizeWorkloadSessionRow,
+} from "@/lib/workload-session-utils";
 import { mapRsvpToCoachView, shouldApplyRsvpToTrainingRow } from "@/types/training-rsvp";
 import type {
   TrainingSessionType,
@@ -173,25 +178,7 @@ export async function getTeamTrainingDataAction(params?: {
         // Дедуплікуємо та парсимо поля сесії з notes ([COACH_SESSION])
         const map = new Map<string, any>();
         for (const s of wSessions) {
-          let parsedNotes: any = null;
-          if (s.notes && typeof s.notes === "string" && s.notes.startsWith("[COACH_SESSION]")) {
-            try {
-              parsedNotes = JSON.parse(s.notes.replace("[COACH_SESSION]", "").trim());
-            } catch {}
-          }
-          const merged = {
-            ...s,
-            coach_rpe: parsedNotes?.coach_rpe ?? s.rpe_score,
-            player_rpe: parsedNotes?.player_rpe ?? s.player_rpe ?? null,
-            attendance_status: parsedNotes?.attendance_status ?? (s.duration_minutes > 0 ? "present" : "absent"),
-            absence_reason: parsedNotes?.absence_reason ?? null,
-            team_session_id: parsedNotes?.team_session_id ?? null,
-            session_type: parsedNotes?.session_type ?? s.session_type,
-            fifa11_status: extractFifa11StatusFromSession(s),
-            session_source: parsedNotes?.session_source ?? "manual",
-            cleanNotes: parsedNotes?.notes ?? (s.notes?.startsWith("[COACH_SESSION]") ? "" : s.notes),
-            player_feedback: parsedNotes?.player_feedback ?? null,
-          };
+          const merged = normalizeWorkloadSessionRow(s);
 
           const prev = map.get(s.player_id);
           if (!prev || new Date(s.created_at).getTime() > new Date(prev.created_at).getTime()) {
@@ -413,19 +400,24 @@ export async function saveTeamTrainingAction(input: SaveTeamTrainingInput) {
   );
   const eligiblePlayerIds = Array.from(new Set(eligibleItems.map((item) => item.playerId)));
 
-  // Отримуємо існуючі player_rpe одним запитом і видаляємо старі записи за цю дату одним запитом
-  const existingPlayerRpeMap = new Map<string, number>();
+  // Отримуємо існуючі player_rpe / player_feedback одним запитом і видаляємо старі записи за цю дату одним запитом
+  const existingFeedbackMap = new Map<
+    string,
+    { playerRpe: RpeScore | null; playerFeedback: PlayerSessionFeedback | null }
+  >();
   if (eligiblePlayerIds.length > 0) {
     try {
       const { data: existingEntries } = await supabase
         .from("workload_sessions")
-        .select("player_id, player_rpe")
+        .select("player_id, notes")
         .in("player_id", eligiblePlayerIds)
         .eq("date", input.date);
 
       for (const entry of existingEntries || []) {
-        if (entry.player_id && entry.player_rpe !== undefined && entry.player_rpe !== null) {
-          existingPlayerRpeMap.set(entry.player_id, Number(entry.player_rpe));
+        if (!entry.player_id) continue;
+        const extracted = extractExistingPlayerFeedback(entry);
+        if (extracted.playerRpe !== null || extracted.playerFeedback) {
+          existingFeedbackMap.set(entry.player_id, extracted);
         }
       }
     } catch {}
@@ -459,61 +451,30 @@ export async function saveTeamTrainingAction(input: SaveTeamTrainingInput) {
       absentCount++;
     }
 
-    const duration = isPresent ? Math.max(0, Number(item.minutes) || 0) : 0;
-    const rpe = isPresent ? (Math.max(0, Math.min(10, Number(item.rpeScore) || 0)) as RpeScore) : 0;
-    const workloadAu = duration * rpe;
-    const playerRpe = existingPlayerRpeMap.get(item.playerId) ?? null;
+    const prevFeedback = existingFeedbackMap.get(item.playerId);
 
-    const sessionPayload: SessionRpeEntry = {
+    const { sessionPayload, fullRow, baseRow } = buildWorkloadSessionRecord({
       id: `rpe_${Date.now()}_${item.playerId.slice(0, 4)}_${Math.random().toString(36).substring(2, 6)}`,
-      club_id: clubId,
-      team_id: input.teamId,
-      team_session_id: teamSessionId,
-      player_id: item.playerId,
+      clubId,
+      teamId: input.teamId,
+      teamSessionId,
+      playerId: item.playerId,
       date: input.date,
-      session_type: input.sessionType,
-      duration_minutes: duration,
-      rpe_score: rpe,
-      coach_rpe: rpe,
-      player_rpe: (playerRpe as RpeScore) ?? null,
-      attendance_status: isPresent ? "present" : "absent",
-      absence_reason: !isPresent ? (item.absenceReason?.trim() || "unspecified") : null,
-      fifa11_status: fifa11Status,
-      session_source: input.sessionSource || "manual",
-      workload_au: workloadAu,
+      sessionType: input.sessionType,
+      durationMinutes: Number(item.minutes) || 0,
+      rpeScore: (Number(item.rpeScore) || 0) as RpeScore,
+      isPresent,
+      absenceReason: item.absenceReason,
+      fifa11Status,
+      sessionSource: input.sessionSource || "manual",
       notes: item.notes?.trim() || input.sessionNotes?.trim() || null,
-      created_at: nowIso,
-    };
-
-    const noteJson = `[COACH_SESSION] ${JSON.stringify(sessionPayload)}`;
-
-    fullRows.push({
-      id: sessionPayload.id,
-      club_id: clubId,
-      team_id: input.teamId,
-      team_session_id: teamSessionId,
-      player_id: item.playerId,
-      date: input.date,
-      session_type: input.sessionType,
-      duration_minutes: duration,
-      rpe_score: Math.max(1, rpe),
-      fifa11_status: fifa11Status,
-      session_source: input.sessionSource || "manual",
-      workload_au: workloadAu,
-      notes: noteJson,
+      playerRpe: prevFeedback?.playerRpe ?? null,
+      playerFeedback: prevFeedback?.playerFeedback ?? null,
+      nowIso,
     });
 
-    baseRows.push({
-      id: sessionPayload.id,
-      club_id: clubId,
-      player_id: item.playerId,
-      date: input.date,
-      session_type: input.sessionType,
-      duration_minutes: duration,
-      rpe_score: Math.max(1, rpe),
-      workload_au: workloadAu,
-      notes: noteJson,
-    });
+    fullRows.push(fullRow);
+    baseRows.push(baseRow);
 
     fallbackLogRows.push({
       club_id: clubId,
@@ -738,8 +699,10 @@ export async function submitPlayerSelfRpeAction(input: {
         action: "rpe_discrepancy_detected",
         entity: "workload_sessions",
         entityId: input.playerId,
-        userId: callerUserId,
+        playerId: input.playerId,
+        userId: callerUserId.startsWith("player:") ? null : callerUserId,
         clubId,
+        allowPublic: true,
         meta: {
           playerId: input.playerId,
           date: input.date,
@@ -1089,7 +1052,7 @@ export async function submitPlayerSessionFeedbackAction(input: PlayerSessionFeed
           .from("exposures")
           .update({
             minutes: duration,
-            exposure_type: exposureType,
+            type: exposureType,
             notes: `RPE гравця: ${rpe}/10`,
           })
           .eq("id", exp.id);
@@ -1098,8 +1061,9 @@ export async function submitPlayerSessionFeedbackAction(input: PlayerSessionFeed
           club_id: clubId,
           player_id: input.playerId,
           date: targetDate,
-          exposure_type: exposureType,
+          type: exposureType,
           minutes: duration,
+          players_count: 1,
           notes: `RPE гравця: ${rpe}/10`,
         });
       }
@@ -1164,8 +1128,10 @@ export async function submitPlayerSessionFeedbackAction(input: PlayerSessionFeed
             action: "rpe_discrepancy_detected",
             entity: "workload_sessions",
             entityId: input.playerId,
-            userId: callerUserId,
+            playerId: input.playerId,
+            userId: callerUserId.startsWith("player:") ? null : callerUserId,
             clubId,
+            allowPublic: true,
             meta: {
               playerId: input.playerId,
               date: targetDate,

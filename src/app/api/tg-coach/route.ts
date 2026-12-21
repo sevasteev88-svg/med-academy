@@ -371,7 +371,8 @@ export async function POST(req: NextRequest) {
         incident: body.incident === "injury" ? "injury" : "none",
         notes: body.notes || "",
       },
-      auth.clubId
+      auth.clubId,
+      "telegram_miniapp"
     );
     return NextResponse.json(res, { status: res.success ? 200 : 400 });
   }
@@ -416,7 +417,7 @@ export async function POST(req: NextRequest) {
     };
 
     try {
-      await supabase.from("audit_logs").insert({
+      await supabase.from("audit_log").insert({
         club_id: player.club_id || auth.clubId,
         user_id: auth.coachUserId,
         action: "coach_field_injury_report",

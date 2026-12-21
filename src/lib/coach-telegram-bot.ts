@@ -11,7 +11,7 @@ import { formatCoachBotMorningReminderSummary } from "@/lib/morning-reminder-sum
 import type { CoachTelegramBinding } from "@/types/telegram";
 import type { TrainingSessionType, RpeScore } from "@/types/workload";
 import { getClubTelegramConfig } from "@/lib/club-telegram";
-import { getClubDate } from "@/lib/club-timezone";
+import { getClubDate, getClubTimezone } from "@/lib/club-timezone";
 
 async function resolveCoachBotToken(
   chatId: string,
@@ -177,6 +177,109 @@ export async function sendCoachMainMenu(
   });
 }
 
+async function resolveCoachTeamsForBot(
+  coachUserId: string,
+  clubId?: string | null
+): Promise<{ id: string; name: string }[]> {
+  const supabase = createAdminClient();
+  let memberQuery = supabase
+    .from("club_members")
+    .select("club_id, role, team_id")
+    .eq("user_id", coachUserId);
+  if (clubId) {
+    memberQuery = memberQuery.eq("club_id", clubId);
+  }
+  const { data: member } = await memberQuery.limit(1).maybeSingle();
+  const resolvedClubId = clubId || member?.club_id;
+  if (!resolvedClubId) return [];
+
+  const [assignmentsRes, profileRes] = await Promise.all([
+    supabase
+      .from("coach_team_assignments")
+      .select("team_id, teams ( id, name, club_id )")
+      .eq("coach_user_id", coachUserId)
+      .eq("club_id", resolvedClubId),
+    supabase
+      .from("profiles")
+      .select("team_id")
+      .eq("id", coachUserId)
+      .maybeSingle(),
+  ]);
+
+  const teamMap = new Map<string, { id: string; name: string }>();
+  for (const a of (assignmentsRes.data || []) as any[]) {
+    if (a?.teams?.id && a.teams.club_id === resolvedClubId) {
+      teamMap.set(a.teams.id, { id: a.teams.id, name: a.teams.name });
+    }
+  }
+
+  const fallbackIds = Array.from(
+    new Set(
+      [member?.team_id, profileRes.data?.team_id].filter(
+        (id): id is string => Boolean(id) && !teamMap.has(id as string)
+      )
+    )
+  );
+  if (fallbackIds.length > 0) {
+    const { data: fallbackTeams } = await supabase
+      .from("teams")
+      .select("id, name")
+      .eq("club_id", resolvedClubId)
+      .in("id", fallbackIds);
+    for (const t of fallbackTeams || []) {
+      teamMap.set(t.id, { id: t.id, name: t.name });
+    }
+  }
+
+  if (
+    teamMap.size === 0 &&
+    (member?.role === "doctor" || member?.role === "admin")
+  ) {
+    const { data: clubTeams } = await supabase
+      .from("teams")
+      .select("id, name")
+      .eq("club_id", resolvedClubId)
+      .order("name", { ascending: true });
+    for (const t of clubTeams || []) {
+      teamMap.set(t.id, { id: t.id, name: t.name });
+    }
+  }
+
+  return Array.from(teamMap.values());
+}
+
+async function startTrainingFlowForCoach(
+  coachUserId: string,
+  chatId: string,
+  messageId?: number,
+  explicitTeamId?: string,
+  clubId?: string | null
+) {
+  if (explicitTeamId) {
+    await renderStepSelectType(coachUserId, chatId, messageId, explicitTeamId, clubId);
+    return;
+  }
+
+  const teams = await resolveCoachTeamsForBot(coachUserId, clubId);
+  if (teams.length > 1) {
+    const inlineKeyboard = teams.map((t) => [
+      { text: `👥 ${t.name}`, callback_data: `coach_start_training:${t.id}` },
+    ]);
+    inlineKeyboard.push([{ text: "❌ Скасувати", callback_data: "coach_main_menu" }]);
+
+    await sendOrEditMessage({
+      chatId,
+      messageId,
+      text: `⚽ *Запис тренування*\n\nОберіть команду, для якої потрібно зафіксувати заняття:`,
+      replyMarkup: { inline_keyboard: inlineKeyboard },
+      clubId,
+    });
+    return;
+  }
+
+  await renderStepSelectType(coachUserId, chatId, messageId, teams[0]?.id, clubId);
+}
+
 /**
  * КРОК 1. Вибір типу заняття
  */
@@ -187,9 +290,10 @@ async function renderStepSelectType(
   teamId?: string,
   clubId?: string | null
 ) {
+  const tz = clubId ? await getClubTimezone(clubId) : "Europe/Kyiv";
   await updateCoachSession(coachUserId, chatId, "select_type", {
     team_id: teamId,
-    date: getClubDate(),
+    date: getClubDate(tz),
   });
 
   const text =
@@ -697,7 +801,7 @@ export async function processCoachCallbackQuery(
   if (data === "coach_action_start_training" || data.startsWith("coach_start_training")) {
     const parts = data.split(":");
     const teamId = parts[1];
-    await renderStepSelectType(coachUserId, chatId, messageId, teamId, clubId);
+    await startTrainingFlowForCoach(coachUserId, chatId, messageId, teamId, clubId);
     return;
   }
 
@@ -759,7 +863,13 @@ export async function processCoachCallbackQuery(
   // Збереження
   if (data === "cstep_save_now") {
     const session = await getCoachSession(coachUserId, chatId);
-    await finalizeCoachTrainingSession(coachUserId, chatId, session.session_draft, clubId);
+    await finalizeCoachTrainingSession(
+      coachUserId,
+      chatId,
+      session.session_draft,
+      clubId,
+      "telegram_bot"
+    );
     return;
   }
 }
@@ -790,7 +900,7 @@ export async function processCoachTextMessage(
   }
 
   if (text === "/training" || text.toLowerCase() === "тренування") {
-    await renderStepSelectType(coachUserId, chatId, undefined, undefined, clubId);
+    await startTrainingFlowForCoach(coachUserId, chatId, undefined, undefined, clubId);
     return;
   }
 
@@ -815,7 +925,7 @@ export async function processCoachTextMessage(
 
     const supabase = createAdminClient();
     try {
-      await supabase.from("audit_logs").insert({
+      await supabase.from("audit_log").insert({
         club_id: clubId || coachBinding.club_id || null,
         user_id: coachUserId,
         action: "coach_field_injury_report",
@@ -854,7 +964,13 @@ export async function processCoachTextMessage(
 
     await updateCoachSession(coachUserId, chatId, "idle", { notes: noteText });
     const finalSession = await getCoachSession(coachUserId, chatId);
-    await finalizeCoachTrainingSession(coachUserId, chatId, finalSession.session_draft, clubId);
+    await finalizeCoachTrainingSession(
+      coachUserId,
+      chatId,
+      finalSession.session_draft,
+      clubId,
+      "telegram_bot"
+    );
     return;
   }
 

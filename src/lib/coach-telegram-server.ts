@@ -9,8 +9,16 @@ import {
   type DigestMedicalCase,
   type DigestWellnessRecord,
 } from "@/lib/coach-telegram-digest";
+import { hasConsentBatch } from "@/lib/consents";
+import { sendPostSessionRemindersInternal } from "@/lib/telegram-reminders-server";
+import {
+  buildTeamExposureRow,
+  buildTelegramTrainingNotesSummary,
+  buildWorkloadSessionRecord,
+  extractExistingPlayerFeedback,
+} from "@/lib/workload-session-utils";
 import type { CoachTelegramSessionDraft } from "@/types/telegram";
-import type { RpeScore } from "@/types/workload";
+import { SESSION_TYPE_UA, type PlayerSessionFeedback, type RpeScore } from "@/types/workload";
 
 async function loadTeamMorningDigest(
   supabase: ReturnType<typeof createAdminClient>,
@@ -445,7 +453,8 @@ export async function finalizeCoachTrainingSession(
   coachUserId: string,
   chatId: string,
   draft: CoachTelegramSessionDraft,
-  explicitClubId?: string
+  explicitClubId?: string,
+  source: "telegram_bot" | "telegram_miniapp" = "telegram_bot"
 ) {
   const supabase = createAdminClient();
   let memberQuery = supabase
@@ -471,7 +480,30 @@ export async function finalizeCoachTrainingSession(
     const rpe = (draft.rpe_score ?? 5) as RpeScore;
     const sessionType = draft.session_type || "training_team";
 
-    const teamId = draft.team_id || coachClubMember.team_id;
+    const [assignmentsRes, profileRes] = await Promise.all([
+      supabase
+        .from("coach_team_assignments")
+        .select("team_id")
+        .eq("coach_user_id", coachUserId)
+        .eq("club_id", clubId),
+      supabase
+        .from("profiles")
+        .select("team_id")
+        .eq("id", coachUserId)
+        .maybeSingle(),
+    ]);
+
+    const assignedTeamIds = (assignmentsRes.data || [])
+      .map((a: any) => a.team_id)
+      .filter(Boolean) as string[];
+
+    const teamId =
+      draft.team_id ||
+      coachClubMember.team_id ||
+      assignedTeamIds[0] ||
+      profileRes.data?.team_id ||
+      null;
+
     if (!teamId) {
       throw new Error("Не знайдено команду тренера");
     }
@@ -488,21 +520,9 @@ export async function finalizeCoachTrainingSession(
     }
 
     if (coachClubMember.role === "coach") {
-      const [assignmentsRes, profileRes] = await Promise.all([
-        supabase
-          .from("coach_team_assignments")
-          .select("team_id")
-          .eq("coach_user_id", coachUserId)
-          .eq("club_id", clubId),
-        supabase
-          .from("profiles")
-          .select("team_id")
-          .eq("id", coachUserId)
-          .maybeSingle(),
-      ]);
       const allowedTeams = new Set(
         [
-          ...(assignmentsRes.data || []).map((a: any) => a.team_id),
+          ...assignedTeamIds,
           coachClubMember.team_id,
           profileRes.data?.team_id,
         ].filter(Boolean)
@@ -514,53 +534,176 @@ export async function finalizeCoachTrainingSession(
 
     const { data: players } = await supabase
       .from("players")
-      .select("id, first_name, last_name, club_id")
+      .select("id, first_name, last_name, club_id, date_of_birth")
       .eq("club_id", clubId)
       .eq("team_id", teamId)
       .is("archived_at", null);
 
     const teamPlayers = players || [];
+    const playerIds = teamPlayers.map((p) => p.id);
+    const dobMap = new Map<string, string>();
+    for (const p of teamPlayers) {
+      if (p.date_of_birth) dobMap.set(p.id, p.date_of_birth);
+    }
+
+    const gpsConsentMap =
+      playerIds.length > 0
+        ? await hasConsentBatch(playerIds, "gps", clubId, dobMap)
+        : new Map<string, boolean>();
+
+    const eligiblePlayers = teamPlayers.filter(
+      (p) => gpsConsentMap.get(p.id) !== false
+    );
+    const eligiblePlayerIds = eligiblePlayers.map((p) => p.id);
+
     const teamSessionId = `tg_sess_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`;
+    const nowIso = new Date().toISOString();
+    const notesSummary = buildTelegramTrainingNotesSummary(draft);
 
-    const notesSummary = [
-      draft.surface ? `Покриття: ${draft.surface}` : null,
-      draft.incident === "injury" ? "⚠️ Зафіксовано травму на тренуванні" : "Без травм",
-      draft.notes ? `Коментар тренера: ${draft.notes}` : null,
-    ]
-      .filter(Boolean)
-      .join(" | ");
+    if (eligiblePlayers.length > 0) {
+      const existingFeedbackMap = new Map<
+        string,
+        { playerRpe: RpeScore | null; playerFeedback: PlayerSessionFeedback | null }
+      >();
 
-    const workloadRows = teamPlayers.map((player) => ({
-      club_id: clubId,
-      player_id: player.id,
-      team_id: teamId,
-      date: targetDate,
-      duration_minutes: duration,
-      rpe_score: rpe,
-      coach_rpe: rpe,
-      session_type: sessionType,
-      team_session_id: teamSessionId,
-      attendance_status: "present",
-      notes: notesSummary,
-    }));
+      try {
+        const { data: existingEntries } = await supabase
+          .from("workload_sessions")
+          .select("player_id, notes")
+          .in("player_id", eligiblePlayerIds)
+          .eq("date", targetDate);
 
-    const exposureRows = teamPlayers.map((player) => ({
-      club_id: clubId,
-      player_id: player.id,
-      team_id: teamId,
-      date: targetDate,
-      type: sessionType === "match" ? "match" : "training",
-      exposure_type: sessionType === "match" ? "match" : "training",
-      minutes: duration,
-      workload_session_id: teamSessionId,
-      notes: notesSummary,
-    }));
+        for (const entry of existingEntries || []) {
+          if (!entry.player_id) continue;
+          const extracted = extractExistingPlayerFeedback(entry);
+          if (extracted.playerRpe !== null || extracted.playerFeedback) {
+            existingFeedbackMap.set(entry.player_id, extracted);
+          }
+        }
+      } catch {}
 
-    if (teamPlayers.length > 0) {
-      await Promise.all([
-        supabase.from("workload_sessions").insert(workloadRows),
-        supabase.from("exposures").insert(exposureRows),
-      ]);
+      try {
+        await supabase
+          .from("workload_sessions")
+          .delete()
+          .in("player_id", eligiblePlayerIds)
+          .eq("date", targetDate);
+      } catch {}
+
+      const fullRows: any[] = [];
+      const baseRows: any[] = [];
+
+      for (const player of eligiblePlayers) {
+        const prev = existingFeedbackMap.get(player.id);
+        const { fullRow, baseRow } = buildWorkloadSessionRecord({
+          id: `tg_rpe_${Date.now()}_${player.id.slice(0, 4)}_${Math.random().toString(36).substring(2, 6)}`,
+          clubId,
+          teamId,
+          teamSessionId,
+          playerId: player.id,
+          date: targetDate,
+          sessionType,
+          durationMinutes: duration,
+          rpeScore: rpe,
+          isPresent: true,
+          fifa11Status: "none",
+          sessionSource: source,
+          notes: notesSummary,
+          playerRpe: prev?.playerRpe ?? null,
+          playerFeedback: prev?.playerFeedback ?? null,
+          nowIso,
+        });
+        fullRows.push(fullRow);
+        baseRows.push(baseRow);
+      }
+
+      const { error: wErr } = await supabase.from("workload_sessions").insert(fullRows as any);
+
+      if (wErr) {
+        const { error: baseErr } = await supabase.from("workload_sessions").insert(baseRows as any);
+
+        if (baseErr) {
+          throw new Error(`Помилка запису в БД: ${baseErr.message || wErr.message}`);
+        }
+      }
+    }
+
+    // Синхронізація командної експозиції у таблицю exposures
+    try {
+      await supabase
+        .from("exposures")
+        .delete()
+        .eq("club_id", clubId)
+        .eq("team_id", teamId)
+        .eq("date", targetDate);
+
+      if (eligiblePlayers.length > 0) {
+        const exposureRow = buildTeamExposureRow({
+          clubId,
+          teamId,
+          date: targetDate,
+          sessionType,
+          minutes: duration,
+          playersCount: eligiblePlayers.length,
+          notes: notesSummary,
+        });
+        const { error: expErr } = await supabase.from("exposures").insert(exposureRow as any);
+        if (expErr) {
+          console.error("[finalizeCoachTrainingSession] exposures insert error:", expErr.message);
+        }
+      }
+    } catch (expErr) {
+      console.error("[finalizeCoachTrainingSession] exposures sync error:", expErr);
+    }
+
+    // Журнал аудиту дій
+    try {
+      await supabase.from("audit_log").insert({
+        club_id: clubId,
+        user_id: coachUserId,
+        action: "create_team_training",
+        entity: "workload_sessions",
+        entity_id: teamSessionId,
+        meta: {
+          teamId,
+          sessionType,
+          date: targetDate,
+          defaultMinutes: duration,
+          defaultRpe: rpe,
+          fifa11Status: "none",
+          totalPlayers: teamPlayers.length,
+          savedCount: eligiblePlayers.length,
+          presentCount: eligiblePlayers.length,
+          absentCount: 0,
+          source,
+          surface: draft.surface || null,
+          incident: draft.incident || "none",
+        },
+      });
+    } catch (auditErr) {
+      console.warn("[finalizeCoachTrainingSession] audit_log warning:", auditErr);
+    }
+
+    // Автоматичні Telegram-сповіщення гравцям для оцінки навантаження
+    let telegramSentCount = 0;
+    if (eligiblePlayers.length > 0) {
+      try {
+        const sessionTypeName =
+          SESSION_TYPE_UA[sessionType]?.label || "Командне тренування";
+        const tgRes = await sendPostSessionRemindersInternal({
+          clubId,
+          teamId,
+          date: targetDate,
+          sessionType: sessionTypeName,
+          defaultMinutes: duration,
+          playerIds: eligiblePlayerIds,
+        });
+        if (tgRes.success) {
+          telegramSentCount = tgRes.sentCount;
+        }
+      } catch (tgErr) {
+        console.warn("[finalizeCoachTrainingSession] post-session reminders warning:", tgErr);
+      }
     }
 
     await resetCoachSession(coachUserId, chatId);
@@ -579,7 +722,10 @@ export async function finalizeCoachTrainingSession(
         `📌 *Тип:* ${typeLabels[sessionType] || sessionType}\n` +
         `⏱️ *Тривалість:* ${duration} хв\n` +
         `⚡ *Навантаження (RPE):* ${rpe}/10 (Об'єм: ${duration * rpe} AU)\n` +
-        `👥 *Гравців у складі:* ${teamPlayers.length}\n` +
+        `👥 *Гравців у складі:* ${eligiblePlayers.length}\n` +
+        (telegramSentCount > 0
+          ? `📲 *Сповіщення гравцям:* надіслано ${telegramSentCount} футболістам для оцінки навантаження\n`
+          : "") +
         (draft.surface ? `🌱 *Покриття:* ${draft.surface}\n` : "") +
         (draft.notes ? `📝 *Замітка:* ${draft.notes}\n` : "") +
         `\n_Дані автоматично синхронізовано з кабінетом аналітики та лікаря клубу._`;
@@ -602,7 +748,12 @@ export async function finalizeCoachTrainingSession(
       });
     }
 
-    return { success: true, teamSessionId, playersCount: teamPlayers.length };
+    return {
+      success: true,
+      teamSessionId,
+      playersCount: eligiblePlayers.length,
+      telegramSentCount,
+    };
   } catch (err: any) {
     if (botToken) {
       await fetch(`https://api.telegram.org/bot${botToken}/sendMessage`, {

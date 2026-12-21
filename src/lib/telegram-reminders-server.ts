@@ -11,6 +11,7 @@ import {
   memoryTelegramBindings,
 } from "@/lib/telegram-auth";
 import { formatMorningReminderMessage } from "@/lib/morning-reminder-summary";
+import { extractExistingPlayerFeedback } from "@/lib/workload-session-utils";
 
 /**
  * Серверний внутрішній хелпер ранкових нагадувань «Заповни анкету самопочуття».
@@ -455,7 +456,7 @@ export async function sendPostSessionRemindersInternal(options: {
       try {
         const { data: wSessions } = await supabase
           .from("workload_sessions")
-          .select("player_id, player_rpe")
+          .select("player_id, notes")
           .eq("date", today)
           .in(
             "player_id",
@@ -463,7 +464,8 @@ export async function sendPostSessionRemindersInternal(options: {
           );
 
         for (const w of wSessions || []) {
-          if (w.player_rpe !== null && w.player_rpe !== undefined) {
+          const { playerRpe } = extractExistingPlayerFeedback(w);
+          if (playerRpe !== null && playerRpe !== undefined) {
             alreadyEvaluated.add(w.player_id);
           }
         }
