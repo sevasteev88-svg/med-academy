@@ -1,16 +1,24 @@
 import { createAdminClient } from "@/utils/supabase/admin";
 import { getClubTelegramConfig } from "@/lib/club-telegram";
 import { getClubMedicalTelegramConfig } from "@/lib/medical-telegram";
-import { getClubDate, getClubTimezone } from "@/lib/club-timezone";
+import { getClubDate, getClubHour, getClubTimezone, getPreviousDateStr } from "@/lib/club-timezone";
 import { memoryCoachSessions } from "@/lib/coach-telegram-state";
 import {
   buildCoachMorningDigest,
   mergeCoachDigestWellnessEntry,
+  summarizeYesterdayTeamWorkload,
   type DigestMedicalCase,
   type DigestWellnessRecord,
 } from "@/lib/coach-telegram-digest";
 import { hasConsentBatch } from "@/lib/consents";
 import { sendPostSessionRemindersInternal } from "@/lib/telegram-reminders-server";
+import { getTeamTrainingRsvpsForDate } from "@/lib/training-rsvp-server";
+import {
+  resolveTeamTrainingAttendance,
+  shouldSendImmediatePostSessionPush,
+  type TrainingAttendanceInjury,
+} from "@/lib/training-attendance-helper";
+import type { TrainingRsvpRecord } from "@/types/training-rsvp";
 import {
   buildTeamExposureRow,
   buildTelegramTrainingNotesSummary,
@@ -40,8 +48,9 @@ async function loadTeamMorningDigest(
 
   const teamPlayers = players || [];
   const playerIds = teamPlayers.map((p) => p.id);
+  const yesterdayDate = getPreviousDateStr(dateStr);
 
-  const [weRes, wsRes, teamClubRes, injuriesRes] = await Promise.all([
+  const [weRes, wsRes, teamClubRes, injuriesRes, yesterdayWorkloadRes] = await Promise.all([
     playerIds.length > 0
       ? supabase
           .from("wellness_entries")
@@ -93,6 +102,19 @@ async function loadTeamMorningDigest(
           }
         })()
       : Promise.resolve([] as any[]),
+    playerIds.length > 0
+      ? (async () => {
+          try {
+            return await supabase
+              .from("workload_sessions")
+              .select("player_id, date, session_type, duration_minutes, rpe_score, notes, created_at")
+              .in("player_id", playerIds)
+              .eq("date", yesterdayDate);
+          } catch {
+            return { data: [] as any[] };
+          }
+        })()
+      : Promise.resolve({ data: [] as any[] }),
   ]);
 
   const wellnessMap = new Map<string, DigestWellnessRecord>();
@@ -161,6 +183,12 @@ async function loadTeamMorningDigest(
     activeInjuriesMap.set(inj.player_id, list);
   }
 
+  const yesterdayRpeSummary = summarizeYesterdayTeamWorkload({
+    date: yesterdayDate,
+    players: teamPlayers,
+    workloadRows: (yesterdayWorkloadRes as any)?.data || [],
+  });
+
   const digest = buildCoachMorningDigest({
     teamName: team.name,
     dateStr,
@@ -168,6 +196,7 @@ async function loadTeamMorningDigest(
     wellnessMap,
     activeInjuriesMap,
     clubSettings,
+    yesterdayRpeSummary,
   });
 
   return {
@@ -534,7 +563,7 @@ export async function finalizeCoachTrainingSession(
 
     const { data: players } = await supabase
       .from("players")
-      .select("id, first_name, last_name, club_id, date_of_birth")
+      .select("id, first_name, last_name, position, club_id, date_of_birth")
       .eq("club_id", clubId)
       .eq("team_id", teamId)
       .is("archived_at", null);
@@ -560,27 +589,96 @@ export async function finalizeCoachTrainingSession(
     const nowIso = new Date().toISOString();
     const notesSummary = buildTelegramTrainingNotesSummary(draft);
 
+    const presentPlayerIds: string[] = [];
+    let absentCount = 0;
+
     if (eligiblePlayers.length > 0) {
+      const [rsvpMap, openInjuries, existingEntriesRes] = await Promise.all([
+        getTeamTrainingRsvpsForDate({
+          clubId,
+          teamId,
+          playerIds: eligiblePlayerIds,
+          date: targetDate,
+        }).catch(() => new Map<string, TrainingRsvpRecord>()),
+        (async () => {
+          try {
+            const res = await supabase
+              .from("injuries")
+              .select(
+                "id, player_id, status, case_category, injury_type, location, date_of_injury, expected_return_date, osiics_code, description, vas_score"
+              )
+              .eq("club_id", clubId)
+              .in("player_id", eligiblePlayerIds)
+              .in("status", ["active", "rehabilitation"])
+              .order("date_of_injury", { ascending: false });
+
+            if (res.error && res.error.message?.includes("case_category")) {
+              const fb = await supabase
+                .from("injuries")
+                .select(
+                  "id, player_id, status, injury_type, location, date_of_injury, expected_return_date, osiics_code, description, vas_score"
+                )
+                .eq("club_id", clubId)
+                .in("player_id", eligiblePlayerIds)
+                .in("status", ["active", "rehabilitation"])
+                .order("date_of_injury", { ascending: false });
+              return (fb.data ?? []) as TrainingAttendanceInjury[];
+            }
+
+            return (res.data ?? []) as TrainingAttendanceInjury[];
+          } catch {
+            return [] as TrainingAttendanceInjury[];
+          }
+        })(),
+        (async () => {
+          try {
+            return await supabase
+              .from("workload_sessions")
+              .select("player_id, notes")
+              .in("player_id", eligiblePlayerIds)
+              .eq("date", targetDate);
+          } catch {
+            return { data: [] as any[] };
+          }
+        })(),
+      ]);
+
+      let rtpLogs: Array<{ injury_id?: string | null; note?: string | null }> = [];
+      const openInjuryIds = openInjuries.map((inj) => inj.id).filter(Boolean);
+      if (openInjuryIds.length > 0) {
+        try {
+          const { data: logs } = await supabase
+            .from("injury_logs")
+            .select("injury_id, note, created_at")
+            .eq("club_id", clubId)
+            .in("injury_id", openInjuryIds)
+            .like("note", "[RTP_PHASE]%")
+            .order("created_at", { ascending: false })
+            .limit(300);
+          rtpLogs = logs || [];
+        } catch {}
+      }
+
+      const attendanceMap = resolveTeamTrainingAttendance({
+        players: eligiblePlayers,
+        injuries: openInjuries,
+        rtpLogs,
+        rsvpMap,
+        targetDate,
+      });
+
       const existingFeedbackMap = new Map<
         string,
         { playerRpe: RpeScore | null; playerFeedback: PlayerSessionFeedback | null }
       >();
 
-      try {
-        const { data: existingEntries } = await supabase
-          .from("workload_sessions")
-          .select("player_id, notes")
-          .in("player_id", eligiblePlayerIds)
-          .eq("date", targetDate);
-
-        for (const entry of existingEntries || []) {
-          if (!entry.player_id) continue;
-          const extracted = extractExistingPlayerFeedback(entry);
-          if (extracted.playerRpe !== null || extracted.playerFeedback) {
-            existingFeedbackMap.set(entry.player_id, extracted);
-          }
+      for (const entry of existingEntriesRes.data || []) {
+        if (!entry.player_id) continue;
+        const extracted = extractExistingPlayerFeedback(entry);
+        if (extracted.playerRpe !== null || extracted.playerFeedback) {
+          existingFeedbackMap.set(entry.player_id, extracted);
         }
-      } catch {}
+      }
 
       try {
         await supabase
@@ -594,6 +692,24 @@ export async function finalizeCoachTrainingSession(
       const baseRows: any[] = [];
 
       for (const player of eligiblePlayers) {
+        const decision = attendanceMap.get(player.id);
+        const isAutoAbsent = Boolean(decision?.autoAbsent);
+        const isPresent = !isAutoAbsent;
+
+        if (isPresent) {
+          presentPlayerIds.push(player.id);
+        } else {
+          absentCount++;
+        }
+
+        const playerDuration =
+          isPresent &&
+          decision?.availabilityStatus === "restricted" &&
+          decision.maxMinutes &&
+          decision.maxMinutes > 0
+            ? Math.min(duration, decision.maxMinutes)
+            : duration;
+
         const prev = existingFeedbackMap.get(player.id);
         const { fullRow, baseRow } = buildWorkloadSessionRecord({
           id: `tg_rpe_${Date.now()}_${player.id.slice(0, 4)}_${Math.random().toString(36).substring(2, 6)}`,
@@ -603,9 +719,10 @@ export async function finalizeCoachTrainingSession(
           playerId: player.id,
           date: targetDate,
           sessionType,
-          durationMinutes: duration,
-          rpeScore: rpe,
-          isPresent: true,
+          durationMinutes: isPresent ? playerDuration : 0,
+          rpeScore: isPresent ? rpe : (0 as RpeScore),
+          isPresent,
+          absenceReason: isPresent ? null : decision?.absenceReason || "unspecified",
           fifa11Status: "none",
           sessionSource: source,
           notes: notesSummary,
@@ -628,7 +745,7 @@ export async function finalizeCoachTrainingSession(
       }
     }
 
-    // Синхронізація командної експозиції у таблицю exposures
+    // Синхронізація командної експозиції у таблицю exposures (лише присутні)
     try {
       await supabase
         .from("exposures")
@@ -637,14 +754,14 @@ export async function finalizeCoachTrainingSession(
         .eq("team_id", teamId)
         .eq("date", targetDate);
 
-      if (eligiblePlayers.length > 0) {
+      if (presentPlayerIds.length > 0) {
         const exposureRow = buildTeamExposureRow({
           clubId,
           teamId,
           date: targetDate,
           sessionType,
           minutes: duration,
-          playersCount: eligiblePlayers.length,
+          playersCount: presentPlayerIds.length,
           notes: notesSummary,
         });
         const { error: expErr } = await supabase.from("exposures").insert(exposureRow as any);
@@ -673,8 +790,8 @@ export async function finalizeCoachTrainingSession(
           fifa11Status: "none",
           totalPlayers: teamPlayers.length,
           savedCount: eligiblePlayers.length,
-          presentCount: eligiblePlayers.length,
-          absentCount: 0,
+          presentCount: presentPlayerIds.length,
+          absentCount,
           source,
           surface: draft.surface || null,
           incident: draft.incident || "none",
@@ -684,9 +801,15 @@ export async function finalizeCoachTrainingSession(
       console.warn("[finalizeCoachTrainingSession] audit_log warning:", auditErr);
     }
 
-    // Автоматичні Telegram-сповіщення гравцям для оцінки навантаження
+    // Автоматичні Telegram-сповіщення лише присутнім гравцям (з захистом від ранніх пушів та майбутніх дат)
     let telegramSentCount = 0;
-    if (eligiblePlayers.length > 0) {
+    const pushGuard = shouldSendImmediatePostSessionPush({
+      targetDate,
+      clubToday: getClubDate(timezone),
+      clubHour: getClubHour(timezone),
+    });
+
+    if (presentPlayerIds.length > 0 && pushGuard.allowed) {
       try {
         const sessionTypeName =
           SESSION_TYPE_UA[sessionType]?.label || "Командне тренування";
@@ -696,7 +819,8 @@ export async function finalizeCoachTrainingSession(
           date: targetDate,
           sessionType: sessionTypeName,
           defaultMinutes: duration,
-          playerIds: eligiblePlayerIds,
+          playerIds: presentPlayerIds,
+          onlyPresent: true,
         });
         if (tgRes.success) {
           telegramSentCount = tgRes.sentCount;
@@ -722,9 +846,12 @@ export async function finalizeCoachTrainingSession(
         `📌 *Тип:* ${typeLabels[sessionType] || sessionType}\n` +
         `⏱️ *Тривалість:* ${duration} хв\n` +
         `⚡ *Навантаження (RPE):* ${rpe}/10 (Об'єм: ${duration * rpe} AU)\n` +
-        `👥 *Гравців у складі:* ${eligiblePlayers.length}\n` +
+        `👥 *Присутніх:* ${presentPlayerIds.length}\n` +
+        `🚫 *Відсутніх (травма/RSVP):* ${absentCount}\n` +
         (telegramSentCount > 0
           ? `📲 *Сповіщення гравцям:* надіслано ${telegramSentCount} футболістам для оцінки навантаження\n`
+          : !pushGuard.allowed && presentPlayerIds.length > 0
+          ? `⏰ _Нагадування гравцям надійде автоматично ввечері у день заняття._\n`
           : "") +
         (draft.surface ? `🌱 *Покриття:* ${draft.surface}\n` : "") +
         (draft.notes ? `📝 *Замітка:* ${draft.notes}\n` : "") +
@@ -751,7 +878,9 @@ export async function finalizeCoachTrainingSession(
     return {
       success: true,
       teamSessionId,
-      playersCount: eligiblePlayers.length,
+      playersCount: presentPlayerIds.length,
+      presentCount: presentPlayerIds.length,
+      absentCount,
       telegramSentCount,
     };
   } catch (err: any) {

@@ -149,6 +149,8 @@ export type TeamTrainingPlayerItem = {
   playerRpe?: RpeScore | null;
   playerFeedback?: PlayerSessionFeedback | null;
   rsvp?: CoachTrainingRsvpView | null;
+  availabilityStatus?: "available" | "restricted" | "unavailable";
+  maxMinutes?: number | null;
   notes?: string;
 };
 

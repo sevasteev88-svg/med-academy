@@ -133,6 +133,7 @@ export function buildWorkloadSessionRecord(params: {
   sessionType: TrainingSessionType;
   durationMinutes: number;
   rpeScore: RpeScore;
+  coachRpe?: RpeScore | null;
   isPresent: boolean;
   absenceReason?: string | null;
   fifa11Status?: Fifa11Status;
@@ -148,6 +149,7 @@ export function buildWorkloadSessionRecord(params: {
     : (0 as RpeScore);
   const workloadAu = duration * rpe;
   const fifa11Status = normalizeFifa11Status(params.fifa11Status);
+  const effectiveCoachRpe = params.coachRpe !== undefined ? params.coachRpe : rpe;
 
   const sessionPayload: SessionRpeEntry & { player_feedback?: PlayerSessionFeedback | null } = {
     id: params.id,
@@ -159,7 +161,7 @@ export function buildWorkloadSessionRecord(params: {
     session_type: params.sessionType,
     duration_minutes: duration,
     rpe_score: rpe,
-    coach_rpe: rpe,
+    coach_rpe: effectiveCoachRpe,
     player_rpe: params.playerRpe ?? null,
     attendance_status: params.isPresent ? "present" : "absent",
     absence_reason: !params.isPresent ? params.absenceReason?.trim() || "unspecified" : null,

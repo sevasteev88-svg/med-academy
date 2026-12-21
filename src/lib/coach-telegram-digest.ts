@@ -8,6 +8,7 @@ import {
   DEFAULT_READINESS_THRESHOLDS,
   type ReadinessThresholds,
 } from "./readiness-constants.ts";
+import { normalizeWorkloadSessionRow } from "./workload-session-utils.ts";
 
 export const PAIN_SYMPTOM_LABELS_UA: Record<string, string> = {
   sharp_movement: "різкий при русі",
@@ -82,6 +83,160 @@ export interface DigestMedicalGroupItem {
   name: string;
   status: "active" | "rehabilitation";
   note: string;
+}
+
+export interface YesterdayRpeDiscrepancyItem {
+  name: string;
+  coachRpe: number;
+  playerRpe: number;
+  signedDiff: number;
+}
+
+export interface YesterdayTrainingRpeSummary {
+  date: string;
+  presentCount: number;
+  ratedCount: number;
+  discrepancies: YesterdayRpeDiscrepancyItem[];
+}
+
+/**
+ * Узагальнює оцінки вчорашнього тренування для ранкового дайджесту тренера.
+ * Повертає null, якщо вчора не було командного заняття або був вихідний день.
+ */
+export function summarizeYesterdayTeamWorkload(params: {
+  date: string;
+  players: DigestPlayerInfo[];
+  workloadRows: Array<Record<string, any>>;
+}): YesterdayTrainingRpeSummary | null {
+  const rows = params.workloadRows || [];
+  if (rows.length === 0) return null;
+
+  const playerMap = new Map<string, DigestPlayerInfo>();
+  for (const p of params.players || []) {
+    playerMap.set(p.id, p);
+  }
+
+  const latestByPlayer = new Map<string, ReturnType<typeof normalizeWorkloadSessionRow>>();
+  for (const raw of rows) {
+    const pid = String(raw?.player_id || "");
+    if (!pid || !playerMap.has(pid)) continue;
+    const norm = normalizeWorkloadSessionRow(raw);
+    const prev = latestByPlayer.get(pid);
+    if (!prev) {
+      latestByPlayer.set(pid, norm);
+      continue;
+    }
+    const prevTs = prev.created_at ? Date.parse(String(prev.created_at)) : 0;
+    const curTs = norm.created_at ? Date.parse(String(norm.created_at)) : 0;
+    if (Number.isFinite(curTs) && (!Number.isFinite(prevTs) || curTs >= prevTs)) {
+      latestByPlayer.set(pid, norm);
+    }
+  }
+
+  if (latestByPlayer.size === 0) return null;
+
+  const isAllDayOff = Array.from(latestByPlayer.values()).every(
+    (w) => Number(w.duration_minutes) === 0 && w.session_type === "recovery"
+  );
+  if (isAllDayOff) return null;
+
+  let presentCount = 0;
+  let ratedCount = 0;
+  const discrepancies: YesterdayRpeDiscrepancyItem[] = [];
+
+  for (const [pid, w] of latestByPlayer.entries()) {
+    if (w.attendance_status === "absent") continue;
+    presentCount++;
+
+    if (w.player_rpe !== null && w.player_rpe !== undefined) {
+      const playerRpe = Number(w.player_rpe);
+      if (Number.isFinite(playerRpe)) {
+        ratedCount++;
+        const coachRpe = Number(w.coach_rpe);
+        if (Number.isFinite(coachRpe) && coachRpe > 0) {
+          const signedDiff = playerRpe - coachRpe;
+          if (Math.abs(signedDiff) >= 2) {
+            const p = playerMap.get(pid);
+            const name = p
+              ? `${p.last_name || ""} ${p.first_name ? p.first_name[0] + "." : ""}`.trim() || "Гравець"
+              : "Гравець";
+            discrepancies.push({ name, coachRpe, playerRpe, signedDiff });
+          }
+        }
+      }
+    }
+  }
+
+  if (presentCount === 0) return null;
+
+  discrepancies.sort((a, b) => {
+    const absDiff = Math.abs(b.signedDiff) - Math.abs(a.signedDiff);
+    if (absDiff !== 0) return absDiff;
+    return b.signedDiff - a.signedDiff;
+  });
+
+  return {
+    date: params.date,
+    presentCount,
+    ratedCount,
+    discrepancies: discrepancies.slice(0, 5),
+  };
+}
+
+/**
+ * Форматує миттєвий алерт тренеру про значне перевантаження гравця (playerRpe - coachRpe >= 3).
+ * Не містить медичних діагнозів чи клінічних деталей (збереження медичної таємниці).
+ */
+export function formatRpeOverloadCoachAlertHtml(params: {
+  playerName: string;
+  teamName?: string | null;
+  date: string;
+  coachRpe: number;
+  playerRpe: number;
+}): string {
+  const diff = params.playerRpe - params.coachRpe;
+  const teamPart = params.teamName ? ` (${escapeTelegramDigestHtml(params.teamName)})` : "";
+  return [
+    "⚠️ <b>Підвищене сприйняття навантаження</b>",
+    `👤 <b>Гравець:</b> ${escapeTelegramDigestHtml(params.playerName)}${teamPart}`,
+    `📅 <b>Дата:</b> ${escapeTelegramDigestHtml(params.date)}`,
+    `📊 Оцінка тренера: <b>${params.coachRpe}/10</b> · Відчуття гравця: <b>${params.playerRpe}/10</b> (+${diff})`,
+    "<i>Рекомендація: звернути увагу на відновлення та самопочуття перед наступним заняттям.</i>",
+  ].join("\n");
+}
+
+/**
+ * Форматує алерт у закритий медичний чат клубу при перевантаженні (+3) зі скаргами на біль/забій.
+ */
+export function formatRpeOverloadDoctorAlertHtml(params: {
+  playerName: string;
+  teamName?: string | null;
+  date: string;
+  coachRpe: number;
+  playerRpe: number;
+  hasContusion?: boolean;
+  sorenessLocations?: string[];
+  notes?: string;
+}): string {
+  const diff = params.playerRpe - params.coachRpe;
+  const teamPart = params.teamName ? ` (${escapeTelegramDigestHtml(params.teamName)})` : "";
+  const lines = [
+    "🚨 <b>Перевантаження + скарги після тренування</b>",
+    `👤 <b>Гравець:</b> ${escapeTelegramDigestHtml(params.playerName)}${teamPart}`,
+    `📅 <b>Дата:</b> ${escapeTelegramDigestHtml(params.date)}`,
+    `📊 Оцінка тренера: <b>${params.coachRpe}/10</b> · Відчуття гравця: <b>${params.playerRpe}/10</b> (+${diff})`,
+  ];
+  if (params.hasContusion) {
+    lines.push("🩹 <b>Контактний забій / удар</b>");
+  }
+  if (params.sorenessLocations && params.sorenessLocations.length > 0) {
+    const locs = params.sorenessLocations.map((l) => formatPainLocation(l)).join(", ");
+    lines.push(`🦵 <b>Локалізація дискомфорту:</b> ${escapeTelegramDigestHtml(locs)}`);
+  }
+  if (params.notes?.trim()) {
+    lines.push(`💬 <b>Коментар гравця:</b> ${escapeTelegramDigestHtml(params.notes.trim())}`);
+  }
+  return lines.join("\n");
 }
 
 export function escapeTelegramDigestHtml(value: unknown): string {
@@ -318,6 +473,7 @@ export function buildCoachMorningDigest(params: {
   wellnessMap: Map<string, DigestWellnessRecord>;
   activeInjuriesMap?: Map<string, DigestMedicalCase[]>;
   clubSettings?: Record<string, any> | null;
+  yesterdayRpeSummary?: YesterdayTrainingRpeSummary | null;
 }): {
   htmlMessage: string;
   medicalGroup: DigestMedicalGroupItem[];
@@ -488,6 +644,17 @@ export function buildCoachMorningDigest(params: {
     const preview = pendingGroup.slice(0, 8).map(escapeTelegramDigestHtml).join(", ");
     const suffix = pendingGroup.length > 8 ? ` та ще ${pendingGroup.length - 8}` : "";
     message += `<i>${preview}${suffix}</i>\n`;
+  }
+
+  if (params.yesterdayRpeSummary && params.yesterdayRpeSummary.presentCount > 0) {
+    const { ratedCount, presentCount, discrepancies } = params.yesterdayRpeSummary;
+    message += `\n📊 <b>Вчорашнє заняття оцінили:</b> ${ratedCount} із ${presentCount} присутніх\n`;
+    if (discrepancies.length > 0) {
+      discrepancies.slice(0, 5).forEach((d) => {
+        const sign = d.signedDiff > 0 ? `+${d.signedDiff}` : `${d.signedDiff}`;
+        message += `• <b>${escapeTelegramDigestHtml(d.name)}</b>: тренер ${d.coachRpe} → гравець ${d.playerRpe} (${sign})\n`;
+      });
+    }
   }
 
   return {

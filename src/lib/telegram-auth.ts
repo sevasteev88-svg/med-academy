@@ -281,10 +281,172 @@ export function formatPostSessionReminder(options: PostSessionReminderOptions): 
     `Тренер щойно вніс дані про сьогоднішнє заняття:\n` +
     `📌 *${options.sessionType}* (${options.durationMinutes} хв)\n` +
     `📅 Дата: ${options.date}\n\n` +
-    `Будь ласка, оціни як ти відчув це навантаження та вкажи стан м'язів (15–20 секунд).\n` +
-    `Це необхідно для контролю відновлення та профілактики перевтоми.\n\n` +
+    `Натисни свою оцінку важкості (1–10) прямо кнопкою нижче — це займе 2 секунди!\n` +
+    `Якщо був біль або забій, додатково відкрий форму деталей.\n\n` +
     `📲 Оцінити в особистому кабінеті:\n${options.portalUrl}`
   );
+}
+
+/**
+ * Делікатне вечірнє нагадування батькам гравця (< 19 років) про оцінку навантаження дитиною.
+ * Не містить медичних діагнозів, симптомів або даних інших гравців.
+ */
+export function formatParentPostSessionReminder(options: {
+  playerName?: string;
+  clubName?: string;
+  sessionType: string;
+  durationMinutes: number;
+  date: string;
+  parentPortalUrl: string;
+}): string {
+  const clubPrefix = options.clubName ? ` [${options.clubName}]` : "";
+  const childPart = options.playerName ? ` для ${options.playerName}` : "";
+
+  return (
+    `👨‍👩‍👦 Доброго вечора!${clubPrefix}\n\n` +
+    `Сьогодні відбулось заняття${childPart}: ${options.sessionType} (${options.durationMinutes} хв, ${options.date}).\n` +
+    `Нагадайте, будь ласка, дитині оцінити навантаження в боті або в особистому кабінеті — це займе 15 секунд.\n\n` +
+    `📲 Відкрити Сімейний кабінет:\n${options.parentPortalUrl}`
+  );
+}
+
+function isValidTelegramButtonUrl(url: string): boolean {
+  if (!url || !/^https:\/\/.+/i.test(url)) return false;
+  try {
+    const parsed = new URL(url);
+    return parsed.hostname !== "localhost" && parsed.hostname !== "127.0.0.1";
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Inline-клавіатура швидкої оцінки RPE (Borg CR10: 1..10) прямо в повідомленні Telegram.
+ */
+export function buildPostSessionRpeInlineKeyboard(params: {
+  date: string;
+  portalUrl: string;
+}): {
+  inline_keyboard: Array<Array<{ text: string; callback_data?: string; url?: string }>>;
+} {
+  const row1 = [1, 2, 3, 4, 5].map((score) => ({
+    text: String(score),
+    callback_data: `prpe:${params.date}:${score}`,
+  }));
+  const row2 = [6, 7, 8, 9, 10].map((score) => ({
+    text: String(score),
+    callback_data: `prpe:${params.date}:${score}`,
+  }));
+  const inline_keyboard: Array<Array<{ text: string; callback_data?: string; url?: string }>> = [
+    row1,
+    row2,
+  ];
+
+  if (isValidTelegramButtonUrl(params.portalUrl)) {
+    inline_keyboard.push([
+      {
+        text: "🩹 Є біль / забій — вказати деталі",
+        url: params.portalUrl,
+      },
+    ]);
+  }
+
+  return { inline_keyboard };
+}
+
+/**
+ * Inline-клавіатура після прийняття оцінки RPE в Telegram.
+ */
+export function buildPostSessionRpeAcceptedKeyboard(params: {
+  date: string;
+  portalUrl: string;
+}): {
+  inline_keyboard: Array<Array<{ text: string; callback_data?: string; url?: string }>>;
+} {
+  const inline_keyboard: Array<Array<{ text: string; callback_data?: string; url?: string }>> = [];
+
+  if (isValidTelegramButtonUrl(params.portalUrl)) {
+    inline_keyboard.push([
+      {
+        text: "🩹 Повідомити про біль / забій",
+        url: params.portalUrl,
+      },
+    ]);
+  }
+
+  inline_keyboard.push([
+    {
+      text: "✏️ Змінити оцінку",
+      callback_data: `prpe_edit:${params.date}`,
+    },
+  ]);
+
+  return { inline_keyboard };
+}
+
+/**
+ * Парсить callback_data для 1-клік оцінки RPE:
+ * - prpe:<YYYY-MM-DD>:<1..10>
+ * - prpe_edit:<YYYY-MM-DD>
+ */
+export function parsePlayerRpeCallbackData(
+  data?: string | null
+): { type: "rate"; date: string; score: number } | { type: "edit"; date: string } | null {
+  if (typeof data !== "string") return null;
+  const trimmed = data.trim();
+
+  const rateMatch = /^prpe:(\d{4}-\d{2}-\d{2}):(\d+)$/.exec(trimmed);
+  if (rateMatch) {
+    const score = Number.parseInt(rateMatch[2], 10);
+    if (!Number.isInteger(score) || score < 1 || score > 10) return null;
+    return { type: "rate", date: rateMatch[1], score };
+  }
+
+  const editMatch = /^prpe_edit:(\d{4}-\d{2}-\d{2})$/.exec(trimmed);
+  if (editMatch) {
+    return { type: "edit", date: editMatch[1] };
+  }
+
+  return null;
+}
+
+/**
+ * Оцінює розбіжність між RPE тренера та RPE гравця:
+ * - hasDiscrepancy: |playerRpe - coachRpe| >= 2 (фіксується в audit_log та дайджесті)
+ * - isOverloadAlert: playerRpe - coachRpe >= 3 (миттєвий алерт тренеру про перевантаження)
+ */
+export function evaluateRpeDiscrepancy(
+  coachRpe: number | null | undefined,
+  playerRpe: number
+): {
+  coachRpe: number | null;
+  playerRpe: number;
+  signedDiff: number | null;
+  absDiff: number | null;
+  hasDiscrepancy: boolean;
+  isOverloadAlert: boolean;
+} {
+  const numCoach = coachRpe !== null && coachRpe !== undefined ? Number(coachRpe) : NaN;
+  if (!Number.isFinite(numCoach) || numCoach <= 0) {
+    return {
+      coachRpe: null,
+      playerRpe,
+      signedDiff: null,
+      absDiff: null,
+      hasDiscrepancy: false,
+      isOverloadAlert: false,
+    };
+  }
+  const signedDiff = playerRpe - numCoach;
+  const absDiff = Math.abs(signedDiff);
+  return {
+    coachRpe: numCoach,
+    playerRpe,
+    signedDiff,
+    absDiff,
+    hasDiscrepancy: absDiff >= 2,
+    isOverloadAlert: signedDiff >= 3,
+  };
 }
 
 /**

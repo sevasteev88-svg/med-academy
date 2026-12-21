@@ -83,6 +83,8 @@ export default function CoachTrainingClient({
 
   // Стан гравців
   const [players, setPlayers] = useState<TeamTrainingPlayerItem[]>(initialPlayers);
+  const [manuallyEditedMinutesIds, setManuallyEditedMinutesIds] = useState<Set<string>>(() => new Set());
+  const [manuallyEditedRpeIds, setManuallyEditedRpeIds] = useState<Set<string>>(() => new Set());
 
   // Стан планувальника мікроциклу на тиждень
   const [isMicrocycleOpen, setIsMicrocycleOpen] = useState(false);
@@ -95,6 +97,8 @@ export default function CoachTrainingClient({
     setSelectedTeamId(initialTeam?.id || teams[0]?.id || "");
     setDate(initialDate);
     setPlayers(initialPlayers);
+    setManuallyEditedMinutesIds(new Set());
+    setManuallyEditedRpeIds(new Set());
     setSessionType(existingSession?.sessionType || "training_team");
     setTeamMinutes(existingSession?.defaultMinutes || 75);
     setTeamRpe(existingSession?.defaultRpe ?? 6);
@@ -173,14 +177,52 @@ export default function CoachTrainingClient({
     }
   }
 
+  function getEffectivePlayerMinutes(p: TeamTrainingPlayerItem, targetMinutes: number): number {
+    if (p.availabilityStatus === "restricted" && p.maxMinutes && p.maxMinutes > 0) {
+      return Math.min(targetMinutes, p.maxMinutes);
+    }
+    return targetMinutes;
+  }
+
+  // Автоматично застосовувати зміну хвилин в шапці до всіх присутніх без ручних правок
+  function handleTeamMinutesChange(newMinutes: number) {
+    const safeMinutes = Math.max(0, Math.min(240, Number(newMinutes) || 0));
+    setTeamMinutes(safeMinutes);
+    setPlayers((prev) =>
+      prev.map((p) => {
+        if (!p.isPresent || manuallyEditedMinutesIds.has(p.playerId)) return p;
+        return {
+          ...p,
+          minutes: getEffectivePlayerMinutes(p, safeMinutes),
+        };
+      })
+    );
+  }
+
+  // Автоматично застосовувати зміну RPE в шапці до всіх присутніх без ручних правок
+  function handleTeamRpeChange(newRpe: RpeScore) {
+    setTeamRpe(newRpe);
+    setPlayers((prev) =>
+      prev.map((p) => {
+        if (!p.isPresent || manuallyEditedRpeIds.has(p.playerId)) return p;
+        return {
+          ...p,
+          rpeScore: newRpe,
+        };
+      })
+    );
+  }
+
   // Застосувати глобальні хвилини та RPE до всіх присутніх гравців
   function applyDefaultsToAll() {
+    setManuallyEditedMinutesIds(new Set());
+    setManuallyEditedRpeIds(new Set());
     setPlayers((prev) =>
       prev.map((p) => {
         if (!p.isPresent) return p;
         return {
           ...p,
-          minutes: teamMinutes,
+          minutes: getEffectivePlayerMinutes(p, teamMinutes),
           rpeScore: teamRpe,
         };
       })
@@ -203,7 +245,7 @@ export default function CoachTrainingClient({
         return {
           ...p,
           isPresent,
-          minutes: isPresent ? teamMinutes : 0,
+          minutes: isPresent ? getEffectivePlayerMinutes(p, teamMinutes) : 0,
           rpeScore: isPresent ? teamRpe : 0,
           absenceReason: isPresent ? "" : p.absenceReason || defaultAbsence,
         };
@@ -213,6 +255,11 @@ export default function CoachTrainingClient({
 
   // Зміна хвилин для одного гравця
   function updatePlayerMinutes(playerId: string, minutes: number) {
+    setManuallyEditedMinutesIds((prev) => {
+      const next = new Set(prev);
+      next.add(playerId);
+      return next;
+    });
     setPlayers((prev) =>
       prev.map((p) => (p.playerId === playerId ? { ...p, minutes } : p))
     );
@@ -220,6 +267,11 @@ export default function CoachTrainingClient({
 
   // Зміна RPE для одного гравця
   function updatePlayerRpe(playerId: string, rpeScore: RpeScore) {
+    setManuallyEditedRpeIds((prev) => {
+      const next = new Set(prev);
+      next.add(playerId);
+      return next;
+    });
     setPlayers((prev) =>
       prev.map((p) => (p.playerId === playerId ? { ...p, rpeScore } : p))
     );
@@ -320,6 +372,8 @@ export default function CoachTrainingClient({
           const tgMsg =
             res.telegramSentCount && res.telegramSentCount > 0
               ? ` Надіслано ${res.telegramSentCount} сповіщень футболістам у Telegram.`
+              : res.telegramDeferredReason
+              ? " Нагадування гравцям надійде автоматично ввечері у день заняття."
               : "";
           const successMsg = `Тренування успішно збережено о ${timeNow}! Присутніх: ${res.presentCount}, відсутніх: ${res.absentCount}.${tgMsg}`;
           setNotification({
@@ -565,6 +619,12 @@ export default function CoachTrainingClient({
             </button>
           </div>
 
+          {(manuallyEditedMinutesIds.size > 0 || manuallyEditedRpeIds.size > 0) && (
+            <div className="text-[11px] text-amber-200/90 bg-amber-500/10 border border-amber-500/25 rounded-lg px-2.5 py-1.5">
+              Індивідуальні правки збережено для {new Set([...manuallyEditedMinutesIds, ...manuallyEditedRpeIds]).size} гравців. Натисніть «Застосувати до всіх присутніх», щоб перезаписати їх значеннями з шапки.
+            </div>
+          )}
+
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {/* Базові хвилини */}
             <div>
@@ -581,7 +641,7 @@ export default function CoachTrainingClient({
                   <button
                     key={m}
                     type="button"
-                    onClick={() => setTeamMinutes(m)}
+                    onClick={() => handleTeamMinutesChange(m)}
                     className={`px-2.5 py-1 rounded-lg text-xs font-mono font-bold transition-all border ${
                       teamMinutes === m
                         ? "bg-sky-500 text-black border-sky-400 shadow-sm"
@@ -596,7 +656,7 @@ export default function CoachTrainingClient({
                   min="0"
                   max="240"
                   value={teamMinutes}
-                  onChange={(e) => setTeamMinutes(Number(e.target.value))}
+                  onChange={(e) => handleTeamMinutesChange(Number(e.target.value))}
                   className="w-16 bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-xs text-center font-mono text-white"
                 />
               </div>
@@ -624,7 +684,7 @@ export default function CoachTrainingClient({
                   <button
                     key={score}
                     type="button"
-                    onClick={() => setTeamRpe(score)}
+                    onClick={() => handleTeamRpeChange(score)}
                     className={`h-8 rounded-lg font-mono text-xs font-bold transition-all border ${
                       teamRpe === score
                         ? "text-black shadow-md scale-105 font-black"
@@ -794,6 +854,16 @@ export default function CoachTrainingClient({
                           <span className="font-mono px-1.5 py-0.2 rounded bg-slate-800 text-sky-400 text-[10px]">
                             {p.position}
                           </span>
+                          {p.availabilityStatus === "unavailable" && (
+                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-bold border bg-rose-500/15 text-rose-300 border-rose-500/30">
+                              🏥 Лазарет
+                            </span>
+                          )}
+                          {p.availabilityStatus === "restricted" && (
+                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-bold border bg-amber-500/15 text-amber-300 border-amber-500/30">
+                              ⚠️ Обмеження: до {p.maxMinutes ?? 45} хв
+                            </span>
+                          )}
                           {p.rsvp && (
                             <span
                               className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-bold border ${

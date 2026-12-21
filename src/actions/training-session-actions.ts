@@ -14,15 +14,25 @@ import {
 import { hasConsentBatch } from "@/lib/consents";
 import { logAudit } from "@/lib/audit";
 import { getPlayerSession } from "@/lib/player-auth";
-import { getClubDate, getClubTimezone } from "@/lib/club-timezone";
-import { sendPostSessionRemindersInternal } from "@/lib/telegram-reminders-server";
+import { getClubDate, getClubHour, getClubTimezone } from "@/lib/club-timezone";
+import {
+  notifyRpeOverloadDiscrepancyInternal,
+  sendPostSessionRemindersInternal,
+} from "@/lib/telegram-reminders-server";
 import { getTeamTrainingRsvpsForDate } from "@/lib/training-rsvp-server";
+import {
+  resolveTeamTrainingAttendance,
+  resolveWebTrainingPlayerRow,
+  shouldSendImmediatePostSessionPush,
+  type TrainingAttendanceInjury,
+} from "@/lib/training-attendance-helper";
+import { evaluateRpeDiscrepancy } from "@/lib/telegram-auth";
 import {
   buildWorkloadSessionRecord,
   extractExistingPlayerFeedback,
   normalizeWorkloadSessionRow,
 } from "@/lib/workload-session-utils";
-import { mapRsvpToCoachView, shouldApplyRsvpToTrainingRow } from "@/types/training-rsvp";
+import type { TrainingRsvpRecord } from "@/types/training-rsvp";
 import type {
   TrainingSessionType,
   RpeScore,
@@ -164,142 +174,178 @@ export async function getTeamTrainingDataAction(params?: {
   const teamPlayers = rawPlayers || [];
   const playerIds = teamPlayers.map((p) => p.id);
 
-  // 3. Перевіряємо, чи вже збережені сесії на цей день для гравців цієї команди
+  // 3–5. Паралельно завантажуємо існуючі сесії, велнес-анкети, RSVP та активні травми/хвороби
   let existingWorkloads: any[] = [];
-  if (playerIds.length > 0) {
-    try {
-      const { data: wSessions } = await supabase
-        .from("workload_sessions")
-        .select("*")
-        .in("player_id", playerIds)
-        .eq("date", targetDate);
-
-      if (wSessions && wSessions.length > 0) {
-        // Дедуплікуємо та парсимо поля сесії з notes ([COACH_SESSION])
-        const map = new Map<string, any>();
-        for (const s of wSessions) {
-          const merged = normalizeWorkloadSessionRow(s);
-
-          const prev = map.get(s.player_id);
-          if (!prev || new Date(s.created_at).getTime() > new Date(prev.created_at).getTime()) {
-            map.set(s.player_id, merged);
-          }
-        }
-        existingWorkloads = Array.from(map.values());
-      }
-    } catch {}
-  }
-
-  // 4. Отримуємо відповіді гравців з велнес-анкет за сьогодні (щоб дізнатися їхній власний player_rpe)
   const playerSelfRpeMap = new Map<string, number>();
-  if (playerIds.length > 0) {
-    try {
-      const { data: wellnessToday } = await supabase
-        .from("wellness_entries")
-        .select("player_id, comment")
-        .eq("club_id", clubId)
-        .in("player_id", playerIds)
-        .eq("date", targetDate);
+  let rsvpMap = new Map<string, TrainingRsvpRecord>();
+  let openInjuries: TrainingAttendanceInjury[] = [];
+  let rtpLogs: Array<{ injury_id?: string | null; note?: string | null }> = [];
 
-      if (wellnessToday) {
-        for (const w of wellnessToday) {
-          // Якщо у велнесі записано RPE в коментарі або структурі
-          if (w.comment && w.comment.includes("[RPE:")) {
-            const match = w.comment.match(/\[RPE:(\d+)\]/);
-            if (match && match[1]) {
-              playerSelfRpeMap.set(w.player_id, Number(match[1]));
-            }
+  if (playerIds.length > 0) {
+    const [wSessionsRes, wellnessRes, fetchedRsvpMap, injuriesList] = await Promise.all([
+      (async () => {
+        try {
+          return await supabase
+            .from("workload_sessions")
+            .select("*")
+            .in("player_id", playerIds)
+            .eq("date", targetDate);
+        } catch {
+          return { data: [] as any[] };
+        }
+      })(),
+      (async () => {
+        try {
+          return await supabase
+            .from("wellness_entries")
+            .select("player_id, comment")
+            .eq("club_id", clubId)
+            .in("player_id", playerIds)
+            .eq("date", targetDate);
+        } catch {
+          return { data: [] as any[] };
+        }
+      })(),
+      getTeamTrainingRsvpsForDate({
+        clubId,
+        teamId: selectedTeamId,
+        playerIds,
+        date: targetDate,
+      }).catch(() => new Map<string, TrainingRsvpRecord>()),
+      (async () => {
+        try {
+          const res = await supabase
+            .from("injuries")
+            .select(
+              "id, player_id, status, case_category, injury_type, location, date_of_injury, expected_return_date, osiics_code, description, vas_score"
+            )
+            .eq("club_id", clubId)
+            .in("player_id", playerIds)
+            .in("status", ["active", "rehabilitation"])
+            .order("date_of_injury", { ascending: false });
+
+          if (res.error && res.error.message?.includes("case_category")) {
+            const fb = await supabase
+              .from("injuries")
+              .select(
+                "id, player_id, status, injury_type, location, date_of_injury, expected_return_date, osiics_code, description, vas_score"
+              )
+              .eq("club_id", clubId)
+              .in("player_id", playerIds)
+              .in("status", ["active", "rehabilitation"])
+              .order("date_of_injury", { ascending: false });
+            return (fb.data ?? []) as TrainingAttendanceInjury[];
           }
+
+          return (res.data ?? []) as TrainingAttendanceInjury[];
+        } catch {
+          return [] as TrainingAttendanceInjury[];
+        }
+      })(),
+    ]);
+
+    const wSessions = wSessionsRes.data;
+    if (wSessions && wSessions.length > 0) {
+      const map = new Map<string, any>();
+      for (const s of wSessions) {
+        const merged = normalizeWorkloadSessionRow(s);
+        const prev = map.get(s.player_id);
+        if (!prev || new Date(s.created_at).getTime() > new Date(prev.created_at).getTime()) {
+          map.set(s.player_id, merged);
         }
       }
-    } catch {}
-  }
+      existingWorkloads = Array.from(map.values());
+    }
 
-  // Також перевіряємо, чи в workload_sessions вже записаний player_rpe
-  for (const w of existingWorkloads) {
-    if (w.player_rpe !== undefined && w.player_rpe !== null) {
-      playerSelfRpeMap.set(w.player_id, Number(w.player_rpe));
+    for (const w of wellnessRes.data || []) {
+      if (w.comment && w.comment.includes("[RPE:")) {
+        const match = w.comment.match(/\[RPE:(\d+)\]/);
+        if (match && match[1]) {
+          playerSelfRpeMap.set(w.player_id, Number(match[1]));
+        }
+      }
+    }
+
+    for (const w of existingWorkloads) {
+      if (w.player_rpe !== undefined && w.player_rpe !== null) {
+        playerSelfRpeMap.set(w.player_id, Number(w.player_rpe));
+      }
+    }
+
+    rsvpMap = fetchedRsvpMap;
+    openInjuries = injuriesList;
+
+    const openInjuryIds = openInjuries.map((inj) => inj.id).filter(Boolean);
+    if (openInjuryIds.length > 0) {
+      try {
+        const { data: logs } = await supabase
+          .from("injury_logs")
+          .select("injury_id, note, created_at")
+          .eq("club_id", clubId)
+          .in("injury_id", openInjuryIds)
+          .like("note", "[RTP_PHASE]%")
+          .order("created_at", { ascending: false })
+          .limit(300);
+        rtpLogs = logs || [];
+      } catch {}
     }
   }
 
-  // 5. Завантажуємо попередні відмітки явки (RSVP від батьків / гравців) на цю дату
-  const rsvpMap = await getTeamTrainingRsvpsForDate({
-    clubId,
-    teamId: selectedTeamId,
-    playerIds,
-    date: targetDate,
+  const attendanceMap = resolveTeamTrainingAttendance({
+    players: teamPlayers,
+    injuries: openInjuries,
+    rtpLogs,
+    rsvpMap,
+    targetDate,
   });
 
-  // 6. Формуємо список гравців для таблиці
+  // 6. Формуємо список гравців для таблиці (з урахуванням лазарету, RTP-обмежень та RSVP)
+  const firstExisting =
+    existingWorkloads.find((w) => w.attendance_status !== "absent") || existingWorkloads[0];
+  const sessionDefaultMinutes = firstExisting?.duration_minutes || 75;
+  const sessionDefaultRpe = (firstExisting?.coach_rpe ?? firstExisting?.rpe_score ?? 6) as RpeScore;
+
   const players: TeamTrainingPlayerItem[] = teamPlayers.map((p) => {
-    const existing = existingWorkloads.find((w) => w.player_id === p.id);
+    const existing = existingWorkloads.find((w) => w.player_id === p.id) || null;
     const selfRpe = playerSelfRpeMap.get(p.id) ?? (existing?.player_rpe ?? null);
     const rawRsvp = rsvpMap.get(p.id) ?? null;
-    const coachRsvp = rawRsvp ? mapRsvpToCoachView(rawRsvp) : null;
-    const applyRsvp = Boolean(
-      coachRsvp &&
-        shouldApplyRsvpToTrainingRow({
-          hasExistingCoachSession: Boolean(existing),
-          existingSessionSource: existing?.session_source,
-          existingSessionCreatedAt: existing?.created_at,
-          rsvpUpdatedAt: rawRsvp?.updatedAt,
-        })
-    );
+    const decision = attendanceMap.get(p.id) || {
+      playerId: p.id,
+      availabilityStatus: "available" as const,
+      maxMinutes: null,
+      autoAbsent: false,
+      absenceReason: null,
+      autoAbsentSource: null,
+      rsvp: null,
+    };
 
-    if (existing) {
-      let mappedReason = existing.absence_reason || "";
-      if (mappedReason === "Без пояснення") mappedReason = "unspecified";
-      else if (mappedReason === "Вихідний день") mappedReason = "rest_day";
-      else if (mappedReason === "Планове відновлення") mappedReason = "recovery";
-
-      let isPresent = existing.attendance_status !== "absent";
-      let minutes = existing.duration_minutes ?? 75;
-      let rpeScore = (existing.coach_rpe ?? existing.rpe_score ?? 6) as RpeScore;
-
-      if (applyRsvp && coachRsvp) {
-        if (coachRsvp.status === "absent") {
-          isPresent = false;
-          mappedReason = coachRsvp.workloadReasonId || "unspecified";
-          minutes = 0;
-          rpeScore = 0;
-        } else if (coachRsvp.status === "attending" && existing.session_source === "microcycle_plan") {
-          isPresent = true;
-        }
-      }
-
-      return {
-        playerId: p.id,
-        playerName: `${p.first_name} ${p.last_name}`,
-        position: p.position || "—",
-        isPresent,
-        absenceReason: mappedReason,
-        minutes,
-        rpeScore,
-        playerRpe: selfRpe !== null && selfRpe !== undefined ? (selfRpe as RpeScore) : null,
-        playerFeedback: existing.player_feedback || null,
-        rsvp: coachRsvp,
-        notes: (existing.cleanNotes ?? (existing.notes?.startsWith("[COACH_SESSION]") ? "" : existing.notes)) || "",
-      };
-    }
-
-    const prefillAbsent = Boolean(applyRsvp && coachRsvp?.status === "absent");
+    const rowValues = resolveWebTrainingPlayerRow({
+      decision,
+      rawRsvp,
+      existing,
+      defaultMinutes: sessionDefaultMinutes,
+      defaultRpe: sessionDefaultRpe,
+    });
 
     return {
       playerId: p.id,
       playerName: `${p.first_name} ${p.last_name}`,
       position: p.position || "—",
-      isPresent: !prefillAbsent,
-      absenceReason: prefillAbsent ? (coachRsvp?.workloadReasonId || "unspecified") : "",
-      minutes: prefillAbsent ? 0 : 75,
-      rpeScore: prefillAbsent ? 0 : 6,
+      isPresent: rowValues.isPresent,
+      absenceReason: rowValues.absenceReason,
+      minutes: rowValues.minutes,
+      rpeScore: rowValues.rpeScore,
       playerRpe: selfRpe !== null && selfRpe !== undefined ? (selfRpe as RpeScore) : null,
-      playerFeedback: null,
-      rsvp: coachRsvp,
-      notes: "",
+      playerFeedback: existing?.player_feedback || null,
+      rsvp: decision.rsvp,
+      availabilityStatus: decision.availabilityStatus,
+      maxMinutes: decision.maxMinutes,
+      notes: existing
+        ? (existing.cleanNotes ?? (existing.notes?.startsWith("[COACH_SESSION]") ? "" : existing.notes)) || ""
+        : "",
     };
   });
 
-  const firstExisting = existingWorkloads[0];
   const existingSession = firstExisting
     ? {
         teamSessionId: firstExisting.team_session_id || null,
@@ -558,26 +604,39 @@ export async function saveTeamTrainingAction(input: SaveTeamTrainingInput) {
     },
   });
 
-  // 4. Автоматичні Telegram-сповіщення присутнім гравцям: «Тренер заповнив тренування, оціни самопочуття»
+  // 4. Автоматичні Telegram-сповіщення присутнім гравцям (з захистом від ранніх пушів та майбутніх дат)
   let telegramSentCount = 0;
+  let telegramDeferredReason: "future_date" | "too_early_today" | null = null;
   if (input.notifyTelegram !== false && presentCount > 0) {
     try {
-      const presentPlayerIds = input.players
-        .filter((p) => p.isPresent)
-        .map((p) => p.playerId);
-
-      const sessionTypeName = SESSION_TYPE_UA[input.sessionType]?.label || "Командне тренування";
-      const tgRes = await sendPostSessionRemindersInternal({
-        clubId,
-        teamId: input.teamId,
-        date: input.date,
-        sessionType: sessionTypeName,
-        defaultMinutes: input.defaultMinutes,
-        playerIds: presentPlayerIds,
+      const timezone = await getClubTimezone(clubId);
+      const pushGuard = shouldSendImmediatePostSessionPush({
+        targetDate: input.date,
+        clubToday: getClubDate(timezone),
+        clubHour: getClubHour(timezone),
       });
 
-      if (tgRes.success) {
-        telegramSentCount = tgRes.sentCount;
+      if (!pushGuard.allowed && pushGuard.reason !== "ok") {
+        telegramDeferredReason = pushGuard.reason;
+      } else {
+        const presentPlayerIds = input.players
+          .filter((p) => p.isPresent)
+          .map((p) => p.playerId);
+
+        const sessionTypeName = SESSION_TYPE_UA[input.sessionType]?.label || "Командне тренування";
+        const tgRes = await sendPostSessionRemindersInternal({
+          clubId,
+          teamId: input.teamId,
+          date: input.date,
+          sessionType: sessionTypeName,
+          defaultMinutes: input.defaultMinutes,
+          playerIds: presentPlayerIds,
+          onlyPresent: true,
+        });
+
+        if (tgRes.success) {
+          telegramSentCount = tgRes.sentCount;
+        }
       }
     } catch (tgErr) {
       console.warn("[saveTeamTrainingAction] Telegram notification warning:", tgErr);
@@ -599,6 +658,7 @@ export async function saveTeamTrainingAction(input: SaveTeamTrainingInput) {
     absentCount,
     teamSessionId,
     telegramSentCount,
+    telegramDeferredReason,
   };
 }
 
@@ -1119,27 +1179,46 @@ export async function submitPlayerSessionFeedbackAction(input: PlayerSessionFeed
       }
     }
 
-    // 7. Перевірка розбіжності RPE тренера та гравця (diff >= 2)
-    if (coachRpe !== null && coachRpe !== undefined) {
-      const diff = Math.abs(Number(rpe) - Number(coachRpe));
-      if (diff >= 2) {
-        try {
-          await logAudit({
-            action: "rpe_discrepancy_detected",
-            entity: "workload_sessions",
-            entityId: input.playerId,
+    // 7. Перевірка розбіжності RPE тренера та гравця (diff >= 2 -> аудит, playerRpe - coachRpe >= 3 -> алерт тренеру)
+    const discrepancy = evaluateRpeDiscrepancy(coachRpe, rpe);
+    if (discrepancy.hasDiscrepancy && discrepancy.coachRpe !== null && discrepancy.absDiff !== null) {
+      try {
+        await logAudit({
+          action: "rpe_discrepancy_detected",
+          entity: "workload_sessions",
+          entityId: input.playerId,
+          playerId: input.playerId,
+          userId: callerUserId.startsWith("player:") ? null : callerUserId,
+          clubId,
+          allowPublic: true,
+          meta: {
             playerId: input.playerId,
-            userId: callerUserId.startsWith("player:") ? null : callerUserId,
+            date: targetDate,
+            coachRpe: discrepancy.coachRpe,
+            playerRpe: rpe,
+            diff: discrepancy.absDiff,
+            sessionType: input.sessionType,
+          },
+        });
+      } catch {}
+
+      if (discrepancy.isOverloadAlert) {
+        try {
+          const pName = player
+            ? `${player.last_name || ""} ${player.first_name || ""}`.trim() || undefined
+            : undefined;
+          await notifyRpeOverloadDiscrepancyInternal({
             clubId,
-            allowPublic: true,
-            meta: {
-              playerId: input.playerId,
-              date: targetDate,
-              coachRpe,
-              playerRpe: rpe,
-              diff,
-              sessionType: input.sessionType,
-            },
+            teamId,
+            playerId: input.playerId,
+            playerName: pName,
+            date: targetDate,
+            coachRpe: discrepancy.coachRpe,
+            playerRpe: rpe,
+            sessionType: input.sessionType,
+            hasContusion: feedbackData.hasContusion,
+            sorenessLocations: feedbackData.sorenessLocations,
+            notes: feedbackData.notes,
           });
         } catch {}
       }

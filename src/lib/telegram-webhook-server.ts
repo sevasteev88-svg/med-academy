@@ -10,13 +10,23 @@ import {
   handleMedicalChatTextReply,
 } from "@/lib/medical-parent-contact";
 import {
+  buildPostSessionRpeAcceptedKeyboard,
+  buildPostSessionRpeInlineKeyboard,
+  evaluateRpeDiscrepancy,
   hashTokenSha256,
   hashParentTelegramToken,
   checkTelegramEligibility,
+  parsePlayerRpeCallbackData,
   unlinkTelegramByChatIdInMemory,
   memoryTelegramTokens,
   memoryTelegramBindings,
 } from "@/lib/telegram-auth";
+import { notifyRpeOverloadDiscrepancyInternal } from "@/lib/telegram-reminders-server";
+import {
+  buildWorkloadSessionRecord,
+  normalizeWorkloadSessionRow,
+} from "@/lib/workload-session-utils";
+import type { RpeScore, TrainingSessionType } from "@/types/workload";
 import {
   type TelegramWebhookUpdate,
   type CoachTelegramBinding,
@@ -62,6 +72,262 @@ export async function processTelegramWebhookUpdate(
       }
 
       const cbChatId = String(cb.message?.chat.id || cb.from.id);
+
+      // 0b. Швидка 1-клік оцінка RPE футболістом прямо в Telegram (prpe:<date>:<score> / prpe_edit:<date>)
+      if (cb.data?.startsWith("prpe:") || cb.data?.startsWith("prpe_edit:")) {
+        const parsedRpe = parsePlayerRpeCallbackData(cb.data);
+        const { botToken: cbBotToken } = await getClubTelegramConfig(scopedClubId);
+
+        const answerCb = async (text: string, showAlert = false) => {
+          if (!cbBotToken) return;
+          try {
+            await fetch(`https://api.telegram.org/bot${cbBotToken}/answerCallbackQuery`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                callback_query_id: cb.id,
+                text,
+                show_alert: showAlert,
+              }),
+              signal: AbortSignal.timeout(15000),
+            });
+          } catch {}
+        };
+
+        const editCbMessage = async (
+          text: string,
+          replyMarkup?: Record<string, unknown>
+        ) => {
+          if (!cbBotToken || !cb.message?.message_id) return;
+          try {
+            await fetch(`https://api.telegram.org/bot${cbBotToken}/editMessageText`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                chat_id: cbChatId,
+                message_id: cb.message.message_id,
+                text,
+                ...(replyMarkup ? { reply_markup: replyMarkup } : {}),
+              }),
+              signal: AbortSignal.timeout(15000),
+            });
+          } catch {}
+        };
+
+        if (!parsedRpe) {
+          await answerCb("Некоректна оцінка. Спробуйте ще раз.", true);
+          return { success: false, error: "Invalid prpe callback data" };
+        }
+
+        let boundPlayerId: string | null = null;
+        let resolvedClubId = scopedClubId;
+
+        try {
+          const { data: bRow } = await supabase
+            .from("player_telegram_bindings")
+            .select("player_id, club_id")
+            .eq("club_id", scopedClubId)
+            .eq("telegram_chat_id", cbChatId)
+            .eq("status", "active")
+            .limit(1)
+            .maybeSingle();
+          if (bRow?.player_id) {
+            boundPlayerId = bRow.player_id;
+            if (bRow.club_id) resolvedClubId = bRow.club_id;
+          }
+        } catch {}
+
+        if (!boundPlayerId) {
+          try {
+            const { data: clubRow } = await supabase
+              .from("clubs")
+              .select("settings")
+              .eq("id", scopedClubId)
+              .maybeSingle();
+            const tBindings = ((clubRow?.settings as any)?.telegram_bindings || {}) as Record<string, any>;
+            for (const [pId, b] of Object.entries(tBindings)) {
+              if (String(b?.chatId || "").trim() === cbChatId && b?.status === "active") {
+                boundPlayerId = pId;
+                break;
+              }
+            }
+          } catch {}
+        }
+
+        if (!boundPlayerId) {
+          for (const b of memoryTelegramBindings.values()) {
+            if (String(b.telegram_chat_id).trim() === cbChatId && b.status === "active") {
+              boundPlayerId = b.player_id;
+              if (b.club_id) resolvedClubId = b.club_id;
+              break;
+            }
+          }
+        }
+
+        if (!boundPlayerId) {
+          await answerCb("Ваш Telegram не прив'язано до профілю гравця.", true);
+          return { success: false, error: "Player binding not found" };
+        }
+
+        const { data: playerRow } = await supabase
+          .from("players")
+          .select("id, club_id, team_id, first_name, last_name, portal_token, teams(name)")
+          .eq("id", boundPlayerId)
+          .maybeSingle();
+
+        const baseUrl =
+          process.env.NEXT_PUBLIC_APP_URL || "https://med-academy-alpha.vercel.app";
+        const portalUrl = (playerRow as any)?.portal_token
+          ? `${baseUrl.replace(/\/$/, "")}/rehab-portal?token=${(playerRow as any).portal_token}`
+          : `${baseUrl.replace(/\/$/, "")}/rehab-portal`;
+
+        if (parsedRpe.type === "edit") {
+          await answerCb("Оберіть нову оцінку 1–10");
+          await editCbMessage(
+            `⚽ Оберіть нову оцінку важкості заняття (1–10)\n📅 Дата: ${parsedRpe.date}`,
+            buildPostSessionRpeInlineKeyboard({ date: parsedRpe.date, portalUrl })
+          );
+          return { success: true };
+        }
+
+        const rpeScore = parsedRpe.score as RpeScore;
+        const nowIso = new Date().toISOString();
+        const playerClubId = (playerRow as any)?.club_id || resolvedClubId;
+        const playerTeamId = (playerRow as any)?.team_id || "";
+        const playerName = playerRow
+          ? `${(playerRow as any).last_name || ""} ${(playerRow as any).first_name || ""}`.trim() ||
+            "Гравець"
+          : "Гравець";
+        const teamName = (playerRow as any)?.teams?.name || "";
+
+        let existingRaw: any = null;
+        try {
+          const { data: ex } = await supabase
+            .from("workload_sessions")
+            .select("*")
+            .eq("player_id", boundPlayerId)
+            .eq("date", parsedRpe.date)
+            .order("created_at", { ascending: false })
+            .limit(1)
+            .maybeSingle();
+          existingRaw = ex;
+        } catch {}
+
+        const existing = existingRaw ? normalizeWorkloadSessionRow(existingRaw) : null;
+        const rawExistingCoachRpe =
+          existing && existing.attendance_status !== "absent" ? Number(existing.coach_rpe) : NaN;
+        const preservedCoachRpe =
+          Number.isFinite(rawExistingCoachRpe) && rawExistingCoachRpe > 0
+            ? (rawExistingCoachRpe as RpeScore)
+            : null;
+        const durationMinutes =
+          existing && Number(existing.duration_minutes) > 0
+            ? Number(existing.duration_minutes)
+            : 75;
+        const sessionType: TrainingSessionType =
+          (existing?.session_type as TrainingSessionType) || "training_team";
+        const teamSessionId =
+          existing?.team_session_id || `tg_prpe_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+        const mergedFeedback = {
+          ...(existing?.player_feedback || {}),
+          submittedAt: nowIso,
+        };
+
+        const { fullRow, baseRow } = buildWorkloadSessionRecord({
+          id:
+            existingRaw?.id ||
+            `rpe_tg_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+          clubId: playerClubId,
+          teamId: existing?.team_id || playerTeamId,
+          teamSessionId,
+          playerId: boundPlayerId,
+          date: parsedRpe.date,
+          sessionType,
+          durationMinutes,
+          rpeScore: (preservedCoachRpe ?? rpeScore) as RpeScore,
+          coachRpe: preservedCoachRpe,
+          isPresent: true,
+          fifa11Status: existing?.fifa11_status || "none",
+          sessionSource: existing?.session_source || "telegram_bot",
+          notes: existing?.cleanNotes || null,
+          playerRpe: rpeScore,
+          playerFeedback: mergedFeedback,
+          nowIso,
+        });
+
+        try {
+          if (existingRaw?.id) {
+            await supabase
+              .from("workload_sessions")
+              .update({
+                duration_minutes: fullRow.duration_minutes,
+                rpe_score: fullRow.rpe_score,
+                workload_au: fullRow.workload_au,
+                notes: fullRow.notes,
+              })
+              .eq("id", existingRaw.id);
+          } else {
+            const { error: insErr } = await supabase
+              .from("workload_sessions")
+              .insert(fullRow as any);
+            if (insErr) {
+              await supabase.from("workload_sessions").insert(baseRow as any);
+            }
+          }
+        } catch (saveErr) {
+          console.error("[telegram-webhook] prpe save error:", saveErr);
+          await answerCb("Не вдалося зберегти оцінку. Спробуйте ще раз.", true);
+          return { success: false, error: "Failed to save RPE" };
+        }
+
+        const discrepancy = evaluateRpeDiscrepancy(preservedCoachRpe, rpeScore);
+        if (discrepancy.hasDiscrepancy && discrepancy.coachRpe !== null && discrepancy.absDiff !== null) {
+          try {
+            await logAudit({
+              action: "rpe_discrepancy_detected",
+              entity: "workload_sessions",
+              entityId: boundPlayerId,
+              playerId: boundPlayerId,
+              userId: null,
+              clubId: playerClubId,
+              allowPublic: true,
+              meta: {
+                playerId: boundPlayerId,
+                date: parsedRpe.date,
+                coachRpe: discrepancy.coachRpe,
+                playerRpe: rpeScore,
+                diff: discrepancy.absDiff,
+                sessionType,
+                source: "telegram_inline_rpe",
+              },
+            });
+          } catch {}
+
+          if (discrepancy.isOverloadAlert) {
+            try {
+              await notifyRpeOverloadDiscrepancyInternal({
+                clubId: playerClubId,
+                teamId: existing?.team_id || playerTeamId || null,
+                playerId: boundPlayerId,
+                playerName,
+                teamName,
+                date: parsedRpe.date,
+                coachRpe: discrepancy.coachRpe,
+                playerRpe: rpeScore,
+                sessionType,
+              });
+            } catch {}
+          }
+        }
+
+        await answerCb(`✅ Оцінку RPE ${rpeScore}/10 прийнято!`);
+        await editCbMessage(
+          `✅ Оцінку прийнято: RPE ${rpeScore}/10 · Дякуємо!\n📅 Дата: ${parsedRpe.date}`,
+          buildPostSessionRpeAcceptedKeyboard({ date: parsedRpe.date, portalUrl })
+        );
+        return { success: true };
+      }
+
       let coachBinding: CoachTelegramBinding | null = null;
       try {
         const { data } = await supabase

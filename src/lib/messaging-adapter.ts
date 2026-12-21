@@ -9,6 +9,8 @@ export type OutgoingMessagePayload = {
   recipient: string; // телефон, email або telegram_chat_id
   subject?: string;
   text: string;
+  parseMode?: "Markdown" | "HTML";
+  replyMarkup?: Record<string, unknown>;
   meta?: Record<string, unknown>;
 };
 
@@ -76,6 +78,12 @@ export async function sendClubMessage(
     if (payload.subject) {
       console.info(`Subject: ${payload.subject}`);
     }
+    if (payload.parseMode) {
+      console.info(`ParseMode: ${payload.parseMode}`);
+    }
+    if (payload.replyMarkup) {
+      console.info(`ReplyMarkup: ${JSON.stringify(payload.replyMarkup)}`);
+    }
     console.info(`Body:\n${payload.text}`);
     console.info("==================================================================");
 
@@ -102,20 +110,43 @@ export async function sendClubMessage(
         };
       }
 
-      const res = await fetch(
+      const baseBody: Record<string, unknown> = {
+        chat_id: payload.recipient,
+        text: payload.text,
+        disable_web_page_preview: true,
+      };
+      if (payload.replyMarkup) {
+        baseBody.reply_markup = payload.replyMarkup;
+      }
+
+      const bodyWithParseMode: Record<string, unknown> = payload.parseMode
+        ? { ...baseBody, parse_mode: payload.parseMode }
+        : baseBody;
+
+      let res = await fetch(
         `https://api.telegram.org/bot${botToken}/sendMessage`,
         {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            chat_id: payload.recipient,
-            text: payload.text,
-            disable_web_page_preview: true,
-          }),
+          body: JSON.stringify(bodyWithParseMode),
           signal: AbortSignal.timeout(15000),
         }
       );
-      const data = await res.json();
+      let data = await res.json();
+
+      if (!data.ok && payload.parseMode) {
+        res = await fetch(
+          `https://api.telegram.org/bot${botToken}/sendMessage`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(baseBody),
+            signal: AbortSignal.timeout(15000),
+          }
+        );
+        data = await res.json();
+      }
+
       if (!data.ok) {
         return {
           success: false,
