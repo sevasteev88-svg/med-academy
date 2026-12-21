@@ -65,6 +65,17 @@ export interface TelegramWebhookUpdate {
     caption?: string;
     photo?: any[];
     voice?: any;
+    reply_to_message?: {
+      message_id: number;
+      from?: {
+        id: number;
+        is_bot?: boolean;
+        first_name?: string;
+        last_name?: string;
+        username?: string;
+      };
+      text?: string;
+    };
   };
   callback_query?: {
     id: string;

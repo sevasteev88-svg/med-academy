@@ -9,21 +9,49 @@ let mockClubsById: Record<string, any> = {};
 
 (globalThis as any).__TEST_MED_TG_SUPABASE__ = () => ({
   from(table: string) {
-    assert.equal(table, "clubs");
     let targetId = "";
+    let updatePayload: any = null;
+    const resolveData = () => {
+      if (table === "clubs") {
+        if (updatePayload && targetId && mockClubsById[targetId]) {
+          mockClubsById[targetId] = {
+            ...mockClubsById[targetId],
+            settings: updatePayload.settings ?? mockClubsById[targetId].settings,
+          };
+        }
+        return mockClubsById[targetId] || null;
+      }
+      return null;
+    };
     const chain: any = {
       select() {
+        return chain;
+      },
+      update(payload: any) {
+        updatePayload = payload;
         return chain;
       },
       eq(col: string, val: string) {
         if (col === "id") targetId = val;
         return chain;
       },
+      order() {
+        return chain;
+      },
+      limit() {
+        return chain;
+      },
       maybeSingle() {
         return Promise.resolve({
-          data: mockClubsById[targetId] || null,
+          data: resolveData(),
           error: null,
         });
+      },
+      then(onFulfilled: any, onRejected: any) {
+        return Promise.resolve({
+          data: table === "guardians" ? [] : resolveData(),
+          error: null,
+        }).then(onFulfilled, onRejected);
       },
     };
     return chain;
@@ -59,6 +87,27 @@ registerHooks({
         context
       );
     }
+    if (specifier === "@/lib/medical-parent-contact") {
+      return nextResolve(
+        new URL("../src/lib/medical-parent-contact.ts", import.meta.url).href,
+        context
+      );
+    }
+    if (specifier === "@/lib/telegram-recipients") {
+      return nextResolve(
+        new URL("../src/lib/telegram-recipients.ts", import.meta.url).href,
+        context
+      );
+    }
+    if (specifier === "@/lib/club-timezone") {
+      return nextResolve(
+        new URL("../src/lib/club-timezone.ts", import.meta.url).href,
+        context
+      );
+    }
+    if (specifier === "@/lib/audit") {
+      return { shortCircuit: true, url: "test://med-tg-audit" };
+    }
     return nextResolve(specifier, context);
   },
   load(url, context, nextLoad) {
@@ -84,6 +133,14 @@ registerHooks({
         format: "module",
         source:
           'export function getTelegramBotUsername() { return "chornomorets_doctor_bot"; }',
+      };
+    }
+    if (url === "test://med-tg-audit") {
+      return {
+        shortCircuit: true,
+        format: "module",
+        source:
+          "export async function logAudit() { return { success: true }; }",
       };
     }
     return nextLoad(url, context);

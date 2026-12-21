@@ -3,6 +3,14 @@ import { DEFAULT_CLUB_ID } from "@/lib/auth";
 import { decryptServerSecret } from "@/lib/server-crypto";
 import { getClubTelegramConfig } from "@/lib/club-telegram";
 import { DEFAULT_DOCTOR_PHONE, DEFAULT_DOCTOR_TG_URL } from "@/types/telegram";
+import {
+  buildMedicalAlertInlineKeyboard,
+  buildParentContactAlertHtmlSection,
+  fetchPlayerParentContacts,
+  saveMedicalAlertContext,
+  type ResolvedParentContact,
+  type TelegramInlineKeyboardMarkup,
+} from "@/lib/medical-parent-contact";
 
 export interface DoctorContactInfo {
   name: string | null;
@@ -147,7 +155,8 @@ export async function sendClubMedicalChatAlert(params: {
   playerId?: string;
 }): Promise<{ sent: boolean; reason?: string }> {
   try {
-    const config = await getClubMedicalTelegramConfig(params.clubId);
+    const targetClubId = params.clubId || DEFAULT_CLUB_ID;
+    const config = await getClubMedicalTelegramConfig(targetClubId);
     if (!config.botToken || !config.medicalChatId) {
       return { sent: false, reason: "not_configured" };
     }
@@ -160,28 +169,36 @@ export async function sendClubMedicalChatAlert(params: {
       .trim()
       .replace(/\/+$/, "");
 
-    let replyMarkup:
-      | { inline_keyboard: Array<Array<{ text: string; url: string }>> }
-      | undefined;
+    let finalHtmlText = params.htmlText;
+    let replyMarkup: TelegramInlineKeyboardMarkup | undefined;
+    let playerDisplayName = "Гравець";
 
-    if (params.playerId && /^https?:\/\/.+/i.test(rawAppUrl)) {
+    if (params.playerId) {
+      let contacts: ResolvedParentContact[] = [];
       try {
-        const parsed = new URL(rawAppUrl);
-        if (parsed.hostname !== "localhost" && parsed.hostname !== "127.0.0.1") {
-          replyMarkup = {
-            inline_keyboard: [
-              [
-                {
-                  text: "👤 Відкрити картку гравця",
-                  url: `${rawAppUrl}/players/${encodeURIComponent(params.playerId)}`,
-                },
-              ],
-            ],
-          };
+        const fetched = await fetchPlayerParentContacts({
+          clubId: targetClubId,
+          playerId: params.playerId,
+        });
+        contacts = fetched.contacts;
+        if (fetched.playerName) {
+          playerDisplayName = fetched.playerName;
         }
       } catch {
-        // Невалідний URL — надсилаємо повідомлення без кнопки
+        contacts = [];
       }
+
+      const hasBoundParent = contacts.some((c) => Boolean(c.telegramChatId));
+      const contactSection = buildParentContactAlertHtmlSection(contacts, hasBoundParent);
+      if (contactSection) {
+        finalHtmlText = `${finalHtmlText}\n\n${contactSection}`;
+      }
+
+      replyMarkup = buildMedicalAlertInlineKeyboard({
+        playerId: params.playerId,
+        appUrl: rawAppUrl,
+        contacts,
+      });
     }
 
     const res = await fetch(
@@ -191,7 +208,7 @@ export async function sendClubMedicalChatAlert(params: {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           chat_id: config.medicalChatId,
-          text: params.htmlText,
+          text: finalHtmlText,
           parse_mode: "HTML",
           ...(replyMarkup ? { reply_markup: replyMarkup } : {}),
         }),
@@ -205,6 +222,17 @@ export async function sendClubMedicalChatAlert(params: {
         sent: false,
         reason: data?.description || `http_${res.status}`,
       };
+    }
+
+    if (params.playerId && data?.result?.message_id) {
+      try {
+        await saveMedicalAlertContext({
+          clubId: targetClubId,
+          messageId: data.result.message_id,
+          playerId: params.playerId,
+          playerName: playerDisplayName,
+        });
+      } catch {}
     }
 
     return { sent: true };

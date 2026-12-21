@@ -6,6 +6,10 @@ import { logAudit } from "@/lib/audit";
 import { getClubTelegramConfig } from "@/lib/club-telegram";
 import { getClubMedicalTelegramConfig, escapeTelegramHtml, sendClubMedicalChatAlert } from "@/lib/medical-telegram";
 import {
+  handleMedicalChatCallbackQuery,
+  handleMedicalChatTextReply,
+} from "@/lib/medical-parent-contact";
+import {
   hashTokenSha256,
   hashParentTelegramToken,
   checkTelegramEligibility,
@@ -42,9 +46,21 @@ export async function processTelegramWebhookUpdate(
     const supabase = createAdminClient();
     const scopedClubId = overrideClubId || DEFAULT_CLUB_ID;
 
-    // 0. ОБРОБКА ІНЛАЙН-КНОПОК ТРЕНЕРА (callback_query)
+    // 0. ОБРОБКА ІНЛАЙН-КНОПОК (callback_query)
     if (update.callback_query) {
       const cb = update.callback_query;
+
+      // 0a. Відповідь батькам через бота з закритого мед-чату
+      if (cb.data === "mrp_cancel" || cb.data?.startsWith("mrp:")) {
+        const medConfig = await getClubMedicalTelegramConfig(scopedClubId);
+        await handleMedicalChatCallbackQuery({
+          callbackQuery: cb,
+          clubId: scopedClubId,
+          medConfig,
+        });
+        return { success: true };
+      }
+
       const cbChatId = String(cb.message?.chat.id || cb.from.id);
       let coachBinding: CoachTelegramBinding | null = null;
       try {
@@ -108,6 +124,12 @@ export async function processTelegramWebhookUpdate(
     }
     const chatId = String(message.chat.id);
     const username = message.from?.username || message.chat.username || null;
+    const telegramName =
+      [message.from?.first_name, message.from?.last_name]
+        .filter((part): part is string => typeof part === "string" && part.trim().length > 0)
+        .map((part) => part.trim())
+        .join(" ")
+        .trim() || null;
     const { botToken } = await getClubTelegramConfig(overrideClubId);
 
     async function reply(replyMsg: string) {
@@ -334,11 +356,17 @@ export async function processTelegramWebhookUpdate(
             const entry = {
               chatId,
               username,
+              name: telegramName,
               boundAt: nowIso,
               status: "active",
             };
             if (idx >= 0) {
-              existingList[idx] = entry;
+              existingList[idx] = {
+                ...existingList[idx],
+                ...entry,
+                username: username ?? existingList[idx]?.username ?? null,
+                name: telegramName ?? existingList[idx]?.name ?? null,
+              };
             } else {
               existingList.push(entry);
             }
@@ -356,22 +384,25 @@ export async function processTelegramWebhookUpdate(
           }
         } catch {}
 
-        // Оновлюємо telegram_chat_id у основного законного представника (guardians), щоб працювали нагадування по підписці
+        // Оновлюємо telegram_chat_id у першого законного представника (guardians), у якого ще немає прив'язаного chat_id або він збігається
         try {
-          const { data: primaryGuardian } = await supabase
+          const { data: guardianRows } = await supabase
             .from("guardians")
-            .select("id")
+            .select("id, telegram_chat_id")
             .eq("player_id", playerId!)
             .order("is_primary", { ascending: false })
-            .order("created_at", { ascending: true })
-            .limit(1)
-            .maybeSingle();
+            .order("created_at", { ascending: true });
 
-          if (primaryGuardian?.id) {
+          const list = Array.isArray(guardianRows) ? guardianRows : [];
+          const targetGuardian =
+            list.find((g: any) => String(g?.telegram_chat_id || "").trim() === chatId) ||
+            list.find((g: any) => !String(g?.telegram_chat_id || "").trim());
+
+          if (targetGuardian?.id) {
             await supabase
               .from("guardians")
               .update({ telegram_chat_id: chatId })
-              .eq("id", primaryGuardian.id);
+              .eq("id", targetGuardian.id);
           }
         } catch {}
 
@@ -643,6 +674,20 @@ export async function processTelegramWebhookUpdate(
       return { success: true, replyText: unlinkedMsg };
     }
 
+    // 2.2. Перевірка чи повідомлення є відповіддю лікаря батькам із закритого мед-чату
+    try {
+      const medConfig = await getClubMedicalTelegramConfig(scopedClubId);
+      const medReplyResult = await handleMedicalChatTextReply({
+        message,
+        text,
+        clubId: scopedClubId,
+        medConfig,
+      });
+      if (medReplyResult.handled) {
+        return { success: true, replyText: medReplyResult.replyText };
+      }
+    } catch {}
+
     // 2.5. Перевірка чи повідомлення від підключеного ТРЕНЕРА
     let coachBinding: CoachTelegramBinding | null = null;
     try {
@@ -871,6 +916,38 @@ export async function processTelegramWebhookUpdate(
     };
 
     if (isParentSender) {
+      // Ліниве оновлення username/name батьків у parent_telegram_bindings, щоб прямі кнопки завжди мали актуальні дані
+      if (username || telegramName) {
+        try {
+          const pBindings = { ...(clubSettings.parent_telegram_bindings || {}) };
+          const list: any[] = Array.isArray(pBindings[boundPlayerId])
+            ? [...pBindings[boundPlayerId]]
+            : [];
+          const idx = list.findIndex(
+            (item) => String(item?.chatId || "").trim() === String(chatId).trim()
+          );
+          if (idx >= 0) {
+            const current = list[idx] || {};
+            const nextUsername = username || current.username || null;
+            const nextName = telegramName || current.name || null;
+            if (nextUsername !== current.username || nextName !== current.name) {
+              list[idx] = { ...current, username: nextUsername, name: nextName };
+              pBindings[boundPlayerId] = list;
+              clubSettings.parent_telegram_bindings = pBindings;
+              await supabase
+                .from("clubs")
+                .update({
+                  settings: {
+                    ...clubSettings,
+                    parent_telegram_bindings: pBindings,
+                  },
+                })
+                .eq("id", club?.id || boundClubId);
+            }
+          }
+        } catch {}
+      }
+
       try {
         await supabase.from("parent_messages").insert({
           club_id: club?.id || boundClubId,
