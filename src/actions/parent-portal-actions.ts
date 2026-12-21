@@ -582,7 +582,7 @@ export async function getParentPortalDataAction(
   const timezone = await getClubTimezone(tokenRow.club_id);
   const today = getClubDate(timezone);
 
-  // Для дітей < 14 років перевіряємо, чи заповнено сьогодні ранковий чекін (wellness_surveys або wellness_entries)
+  // Для гравців < 19 років (включно до 18 років) перевіряємо, чи заповнено сьогодні ранковий чекін (wellness_surveys або wellness_entries)
   let wellnessToday: ParentPortalData["wellnessToday"] = undefined;
   if (isParentWellnessAllowedForAge(age)) {
     const [{ data: todaySurvey }, { data: todayEntry }] = await Promise.all([
@@ -601,7 +601,7 @@ export async function getParentPortalDataAction(
     ]);
 
     wellnessToday = {
-      isUnder14: true,
+      isAllowed: true,
       alreadySubmitted: Boolean(todaySurvey || todayEntry),
       date: today,
       submittedAt:
@@ -1388,7 +1388,7 @@ export async function markParentMessagesReadByCoachAction(
 }
 
 /**
- * Ранкове самопочуття (Wellness) від батьків для гравців молодше 14 років (< 14).
+ * Ранкове самопочуття (Wellness) від батьків для гравців молодше 19 років (< 19, включно до 18 років).
  * Записує у wellness_surveys з позначкою source='parent_portal' та filled_by='parent'.
  */
 export async function submitParentWellnessAction(input: {
@@ -1437,7 +1437,7 @@ export async function submitParentWellnessAction(input: {
   const age = calcAgeYears(player.date_of_birth);
   if (!isParentWellnessAllowedForAge(age)) {
     return {
-      error: "Ранковий чекін через кабінет батьків доступний лише для гравців молодше 14 років.",
+      error: "Ранковий чекін через кабінет батьків доступний лише для гравців молодше 19 років.",
     };
   }
 

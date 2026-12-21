@@ -250,7 +250,7 @@ export function formatMorningWellnessReminder(options: MorningReminderOptions): 
 }
 
 /**
- * Ранкове нагадування батькам гравця (< 14 років) без медичних даних та прізвищ інших гравців.
+ * Ранкове нагадування батькам гравця (< 19 років) без медичних даних та прізвищ інших гравців.
  */
 export function formatParentMorningWellnessReminder(options: {
   playerName?: string;

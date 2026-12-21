@@ -180,7 +180,7 @@ export async function sendMorningWellnessRemindersInternal(options?: {
       };
     }
 
-    // 5. Визначаємо активні прив'язки тільки для незаповнивших гравців та їхніх батьків (< 14 років)
+    // 5. Визначаємо активні прив'язки тільки для незаповнивших гравців та їхніх батьків (< 19 років)
     const toSend: Array<{
       player_id: string;
       telegram_chat_id: string;
@@ -217,7 +217,7 @@ export async function sendMorningWellnessRemindersInternal(options?: {
         });
       }
 
-      // Для дітей до 14 років також готуємо делікатне нагадування батькам, якщо ще не заповнено
+      // Для гравців до 19 років також готуємо делікатне нагадування батькам, якщо ще не заповнено
       const parentChatIds = new Set<string>();
       const age = p.date_of_birth ? calculatePlayerAge(p.date_of_birth) : 20;
       if (isParentWellnessAllowedForAge(age)) {

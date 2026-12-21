@@ -116,10 +116,15 @@ export function maskParentMessageForCoach(
 }
 
 /**
- * Перевірка вікового обмеження для ранкового самопочуття від батьків (< 14 років).
+ * Верхня межа віку (не включно) для ранкового самопочуття від батьків (< 19 років, включно до 18 років).
+ */
+export const PARENT_WELLNESS_MAX_AGE_EXCLUSIVE = 19;
+
+/**
+ * Перевірка вікового обмеження для ранкового самопочуття від батьків (< 19 років, включно до 18 років).
  */
 export function isParentWellnessAllowedForAge(age: number): boolean {
-  return Number.isFinite(age) && age < 14;
+  return Number.isFinite(age) && age < PARENT_WELLNESS_MAX_AGE_EXCLUSIVE;
 }
 
 export interface ParentRehabExerciseItem {
@@ -180,7 +185,7 @@ export interface ParentPortalData {
   };
   messages: ParentMessageRecord[];
   wellnessToday?: {
-    isUnder14: boolean;
+    isAllowed: boolean;
     alreadySubmitted: boolean;
     date: string;
     submittedAt?: string | null;

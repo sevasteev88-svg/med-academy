@@ -81,16 +81,18 @@ test("Parent Portal: coach message masking protects medical secrecy", () => {
   assert.equal(question.displayText, undefined);
 });
 
-test("Parent Portal: parent wellness check-in is restricted to players under 14 years old", () => {
+test("Parent Portal: parent wellness check-in is restricted to players under 19 years old", () => {
   assert.equal(isParentWellnessAllowedForAge(7), true);
   assert.equal(isParentWellnessAllowedForAge(13), true);
-  assert.equal(isParentWellnessAllowedForAge(14), false);
-  assert.equal(isParentWellnessAllowedForAge(16), false);
-  assert.equal(isParentWellnessAllowedForAge(18), false);
+  assert.equal(isParentWellnessAllowedForAge(14), true);
+  assert.equal(isParentWellnessAllowedForAge(16), true);
+  assert.equal(isParentWellnessAllowedForAge(18), true);
+  assert.equal(isParentWellnessAllowedForAge(19), false);
+  assert.equal(isParentWellnessAllowedForAge(20), false);
   assert.equal(isParentWellnessAllowedForAge(Number.NaN), false);
 });
 
-test("Parent Portal: migration adds is_read_by_coach and filled_by, and UI wires alerts & <14 wellness", () => {
+test("Parent Portal: migration adds is_read_by_coach and filled_by, and UI wires alerts & <19 wellness", () => {
   const migration2 = fs.readFileSync(
     path.join(
       process.cwd(),
@@ -105,7 +107,8 @@ test("Parent Portal: migration adds is_read_by_coach and filled_by, and UI wires
     path.join(process.cwd(), "src/components/parent/ParentPortalClient.tsx"),
     "utf8"
   );
-  assert.ok(portalClient.includes("data.player.age < 14"));
+  assert.ok(portalClient.includes("isParentWellnessAllowedForAge(data.player.age)"));
+  assert.ok(!portalClient.includes("data.player.age < 14"));
   assert.ok(portalClient.includes("✓ Сьогоднішній чекін вже заповнено"));
   assert.ok(portalClient.includes("ParentWellnessQuiz"));
   assert.ok(portalClient.includes("wellnessMode"));

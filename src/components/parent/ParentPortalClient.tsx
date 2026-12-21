@@ -19,6 +19,7 @@ import {
   uploadParentMedicalCertificateAction,
 } from "@/actions/parent-portal-actions";
 import {
+  isParentWellnessAllowedForAge,
   PARENT_MESSAGE_CATEGORY_META,
   type ParentMessageCategory,
   type ParentMessageRecord,
@@ -83,7 +84,7 @@ export default function ParentPortalClient({ rawToken, initialData }: Props) {
     text: string;
   } | null>(null);
 
-  // Стан ранкового самопочуття (лише для дітей < 14 років)
+  // Стан ранкового самопочуття (для гравців < 19 років)
   const [wellnessMode, setWellnessMode] = useState<"quiz" | "form">("quiz");
   const [wellnessSubmitted, setWellnessSubmitted] = useState<boolean>(
     Boolean(initialData.wellnessToday?.alreadySubmitted)
@@ -945,7 +946,7 @@ export default function ParentPortalClient({ rawToken, initialData }: Props) {
                 </div>
                 <p className="text-[11px] sm:text-xs text-slate-300 leading-relaxed">
                   {data.telegramBot.isParentBound
-                    ? "Сюди приходитимуть рекомендації лікаря, нагадування про анкету (для дітей до 14 років) та сповіщення щодо підписки."
+                    ? "Сюди приходитимуть рекомендації лікаря, нагадування про анкету (для гравців до 19 років) та сповіщення щодо підписки."
                     : "Отримуйте рекомендації спортивного лікаря, нагадування про чекін та сповіщення про підписку в Telegram. Натисніть кнопку нижче та «Start» у боті."}
                 </p>
                 {data.telegramBot.isParentBound && (
@@ -1160,8 +1161,8 @@ export default function ParentPortalClient({ rawToken, initialData }: Props) {
               </section>
             )}
 
-            {/* Ранкове самопочуття дитини (ТІЛЬКИ для гравців < 14 років) */}
-            {data.player.age < 14 && (
+            {/* Ранкове самопочуття дитини (для гравців < 19 років) */}
+            {isParentWellnessAllowedForAge(data.player.age) && (
               <section className="rounded-2xl bg-slate-900 border border-slate-800 p-5 space-y-3 print:hidden">
                 <div className="flex items-center justify-between gap-2 flex-wrap">
                   <div>
