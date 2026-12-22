@@ -501,13 +501,15 @@ describe("Етап 3: захист від ранніх пушів, фільтр�
     assert.equal(privacy.safe, true);
   });
 
-  it("vercel.json містить розклад /api/cron/post-session-reminder на 20:00 за Києвом (0 17,18 * * *) з DST-гардом і cooldown", () => {
+  it("vercel.json містить розклад /api/cron/post-session-reminder на 20:00 за Києвом (два щоденні слоти 0 17 * * * та 0 18 * * *) з DST-гардом і cooldown", () => {
     const raw = readRepoFile("vercel.json");
     const parsed = JSON.parse(raw);
     assert.ok(Array.isArray(parsed.crons));
-    const entry = parsed.crons.find((c: any) => c.path === "/api/cron/post-session-reminder");
-    assert.ok(entry, "vercel.json must register /api/cron/post-session-reminder");
-    assert.equal(entry.schedule, "0 17,18 * * *");
+    const entries = parsed.crons.filter(
+      (c: any) => typeof c.path === "string" && c.path.startsWith("/api/cron/post-session-reminder")
+    );
+    const schedules = entries.map((c: any) => c.schedule).sort();
+    assert.deepEqual(schedules, ["0 17 * * *", "0 18 * * *"]);
 
     const routeSrc = readRepoFile("src/app/api/cron/post-session-reminder/route.ts");
     assert.match(routeSrc, /verifyTimingSafeSecret/);
