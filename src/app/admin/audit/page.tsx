@@ -56,9 +56,18 @@ export default async function AuditLogPage() {
   const enrichedLogs = (rawLogs || []).map((log: AuditLogEntry) => {
     const uid = log.user_id;
     const profile = uid ? profileMap.get(uid) : undefined;
+    const isSystemCron =
+      log.entity === "telegram_reminder" ||
+      (log.meta as Record<string, unknown> | null)?.triggerSource === "cron";
     const userName =
       profile?.name ||
-      (uid && uid === user.id ? user.fullName : uid ? "Користувач" : "Батьки / Публічне посилання (OTP)");
+      (uid && uid === user.id
+        ? user.fullName
+        : uid
+        ? "Користувач"
+        : isSystemCron
+        ? "⏰ Система (Cron)"
+        : "Батьки / Публічне посилання (OTP)");
     const userEmail = uid && uid === user.id ? user.email : "";
     const playerName = log.player_id ? playerMap.get(log.player_id) || "Невідомий гравець" : undefined;
 

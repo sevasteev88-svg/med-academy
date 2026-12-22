@@ -443,7 +443,10 @@ export type AuditAction =
   | "export_player_ehr"
   | "import_player_ehr"
   | "create_tue_case"
-  | "update_tue_case";
+  | "update_tue_case"
+  | "create_team_training"
+  | "telegram_morning_wellness_reminder"
+  | "telegram_post_session_reminder";
 
 export type AuditEntity =
   | "player"
@@ -456,7 +459,9 @@ export type AuditEntity =
   | "auth"
   | "report"
   | "ai"
-  | "consent";
+  | "consent"
+  | "telegram_reminder"
+  | "workload_sessions";
 
 export type AuditLogEntry = {
   id: string;

@@ -399,6 +399,8 @@ export async function sendMorningWellnessRemindersAction(options?: {
         clubId: user.clubId,
         teamId: tid,
         baseUrl: options?.baseUrl,
+        triggerSource: "manual_button",
+        triggeredByUserId: user.id,
       });
       if (res.success) {
         sentCount += res.sentCount || 0;
@@ -443,6 +445,8 @@ export async function sendMorningWellnessRemindersAction(options?: {
     clubId: user.clubId,
     teamId: options?.teamId,
     baseUrl: options?.baseUrl,
+    triggerSource: "manual_button",
+    triggeredByUserId: user.id,
   });
 }
 
@@ -472,6 +476,9 @@ export async function sendPostSessionRemindersAction(options: {
   return sendPostSessionRemindersInternal({
     ...options,
     clubId: auth.user.clubId,
+    includeParents: true,
+    triggerSource: "manual_button",
+    triggeredByUserId: auth.user.id,
   });
 }
 

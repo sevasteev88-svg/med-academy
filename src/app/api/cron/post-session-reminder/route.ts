@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createAdminClient } from "@/utils/supabase/admin";
 import { DEFAULT_CLUB_ID } from "@/lib/auth";
-import { getClubDate } from "@/lib/club-timezone";
+import { getClubDate, getClubHour } from "@/lib/club-timezone";
 import { sendPostSessionRemindersInternal } from "@/lib/telegram-reminders-server";
 import { verifyTimingSafeSecret } from "@/lib/server-secrets";
 import { normalizeWorkloadSessionRow } from "@/lib/workload-session-utils";
@@ -50,12 +50,17 @@ export async function GET(req: NextRequest) {
       return hasClubBot || isDefaultWithEnvBot;
     });
 
+    const force = req.nextUrl.searchParams.get("force") === "1";
+
     let teamsProcessed = 0;
+    let skippedByHourCount = 0;
+    let skippedCooldownCount = 0;
     let totalSent = 0;
     let totalSentToPlayers = 0;
     let totalSentToParents = 0;
     let totalSkipped = 0;
     let totalUnbound = 0;
+    const cooldownSinceIso = new Date(Date.now() - 45 * 60 * 1000).toISOString();
 
     const results: Array<{
       clubId: string;
@@ -66,10 +71,19 @@ export async function GET(req: NextRequest) {
       sentToParentsCount: number;
       skippedCount: number;
       unboundCount: number;
+      failedCount?: number;
+      stubbedCount?: number;
+      deliveryMode?: string;
     }> = [];
 
     for (const club of configuredClubs) {
       const timezone = (club as any).settings?.timezone || "Europe/Kyiv";
+      const clubHour = getClubHour(timezone);
+      if (!force && clubHour !== 20) {
+        skippedByHourCount++;
+        continue;
+      }
+
       const today = getClubDate(timezone);
 
       const { data: rawSessions } = await supabase
@@ -157,6 +171,31 @@ export async function GET(req: NextRequest) {
 
         if (presentUnratedPlayerIds.length === 0) continue;
 
+        // Захист від подвійного пінгу: якщо впродовж останніх 45 хв уже була реальна доставка, пропускаємо
+        if (!force) {
+          try {
+            const { data: recentAuditRows } = await supabase
+              .from("audit_log")
+              .select("at, meta")
+              .eq("club_id", club.id)
+              .eq("action", "telegram_post_session_reminder")
+              .eq("entity_id", `${teamId}_${today}`)
+              .gte("at", cooldownSinceIso)
+              .order("at", { ascending: false })
+              .limit(5);
+
+            const hasRecentLiveDelivery = (recentAuditRows || []).some((entry: any) => {
+              const m = entry?.meta || {};
+              return m.deliveryMode === "live" || Number(m.totalDelivered) > 0;
+            });
+
+            if (hasRecentLiveDelivery) {
+              skippedCooldownCount++;
+              continue;
+            }
+          } catch {}
+        }
+
         teamsProcessed++;
         const sessionTypeLabel =
           SESSION_TYPE_UA[group.sessionType]?.label || "Командне тренування";
@@ -171,6 +210,8 @@ export async function GET(req: NextRequest) {
           includeParents: true,
           onlyPresent: true,
           baseUrl,
+          triggerSource: "cron",
+          triggeredByUserId: null,
         });
 
         const sentCount = res.sentCount || 0;
@@ -178,6 +219,9 @@ export async function GET(req: NextRequest) {
         const sentToParentsCount = (res as any).sentToParentsCount || 0;
         const skippedCount = res.skippedCount || 0;
         const unboundCount = res.unboundCount || 0;
+        const failedCount = (res as any).failedCount || 0;
+        const stubbedCount = (res as any).stubbedCount || 0;
+        const deliveryMode = (res as any).deliveryMode || "none";
 
         totalSent += sentCount;
         totalSentToPlayers += sentToPlayersCount;
@@ -194,6 +238,9 @@ export async function GET(req: NextRequest) {
           sentToParentsCount,
           skippedCount,
           unboundCount,
+          failedCount,
+          stubbedCount,
+          deliveryMode,
         });
       }
     }
@@ -202,6 +249,8 @@ export async function GET(req: NextRequest) {
       success: true,
       clubsProcessed: configuredClubs.length,
       teamsProcessed,
+      skippedByHourCount,
+      skippedCooldownCount,
       sentCount: totalSent,
       sentToPlayersCount: totalSentToPlayers,
       sentToParentsCount: totalSentToParents,

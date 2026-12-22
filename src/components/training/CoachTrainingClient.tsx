@@ -373,7 +373,7 @@ export default function CoachTrainingClient({
             res.telegramSentCount && res.telegramSentCount > 0
               ? ` Надіслано ${res.telegramSentCount} сповіщень футболістам у Telegram.`
               : res.telegramDeferredReason
-              ? " Нагадування гравцям надійде автоматично ввечері у день заняття."
+              ? " Нагадування гравцям надійде автоматично ввечері о 20:00 у день заняття."
               : "";
           const successMsg = `Тренування успішно збережено о ${timeNow}! Присутніх: ${res.presentCount}, відсутніх: ${res.absentCount}.${tgMsg}`;
           setNotification({

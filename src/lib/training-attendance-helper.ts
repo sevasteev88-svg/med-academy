@@ -304,24 +304,21 @@ export function resolveWebTrainingPlayerRow(params: {
 }
 
 /**
- * Захист від «ранніх пушів»: якщо тренер вніс тренування на майбутню дату
- * або вранці до 13:00 за клубним часом, відкладаємо сповіщення до вечірнього крона.
+ * Захист від передчасних пушів: блокуємо автоматичні сповіщення лише для
+ * майбутніх дат або чернеток тижневого плану мікроциклу (microcycle_plan).
+ * Для сьогоднішніх (у будь-який час доби) та минулих тренувань відправляємо одразу.
  */
 export function shouldSendImmediatePostSessionPush(params: {
   targetDate: string;
   clubToday: string;
   clubHour?: number | null;
-}): { allowed: boolean; reason: "ok" | "future_date" | "too_early_today" } {
+  sessionSource?: string | null;
+}): { allowed: boolean; reason: "ok" | "future_date" | "microcycle_plan" } {
+  if (params.sessionSource === "microcycle_plan") {
+    return { allowed: false, reason: "microcycle_plan" };
+  }
   if (params.targetDate > params.clubToday) {
     return { allowed: false, reason: "future_date" };
-  }
-  if (
-    params.targetDate === params.clubToday &&
-    typeof params.clubHour === "number" &&
-    Number.isFinite(params.clubHour) &&
-    params.clubHour < 13
-  ) {
-    return { allowed: false, reason: "too_early_today" };
   }
   return { allowed: true, reason: "ok" };
 }

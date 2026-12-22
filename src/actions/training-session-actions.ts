@@ -604,16 +604,20 @@ export async function saveTeamTrainingAction(input: SaveTeamTrainingInput) {
     },
   });
 
-  // 4. Автоматичні Telegram-сповіщення присутнім гравцям (з захистом від ранніх пушів та майбутніх дат)
+  // 4. Автоматичні Telegram-сповіщення присутнім гравцям та батькам (< 19 років)
   let telegramSentCount = 0;
-  let telegramDeferredReason: "future_date" | "too_early_today" | null = null;
+  let telegramSentToPlayersCount = 0;
+  let telegramSentToParentsCount = 0;
+  let telegramDeferredReason: "future_date" | "microcycle_plan" | null = null;
   if (input.notifyTelegram !== false && presentCount > 0) {
     try {
       const timezone = await getClubTimezone(clubId);
+      const effectiveSource = input.sessionSource || "manual";
       const pushGuard = shouldSendImmediatePostSessionPush({
         targetDate: input.date,
         clubToday: getClubDate(timezone),
         clubHour: getClubHour(timezone),
+        sessionSource: effectiveSource,
       });
 
       if (!pushGuard.allowed && pushGuard.reason !== "ok") {
@@ -624,6 +628,10 @@ export async function saveTeamTrainingAction(input: SaveTeamTrainingInput) {
           .map((p) => p.playerId);
 
         const sessionTypeName = SESSION_TYPE_UA[input.sessionType]?.label || "Командне тренування";
+        const triggerSource =
+          effectiveSource === "telegram_bot" || effectiveSource === "telegram_miniapp"
+            ? effectiveSource
+            : "web_training";
         const tgRes = await sendPostSessionRemindersInternal({
           clubId,
           teamId: input.teamId,
@@ -631,11 +639,16 @@ export async function saveTeamTrainingAction(input: SaveTeamTrainingInput) {
           sessionType: sessionTypeName,
           defaultMinutes: input.defaultMinutes,
           playerIds: presentPlayerIds,
+          includeParents: true,
           onlyPresent: true,
+          triggerSource,
+          triggeredByUserId: user.id,
         });
 
         if (tgRes.success) {
           telegramSentCount = tgRes.sentCount;
+          telegramSentToPlayersCount = tgRes.sentToPlayersCount;
+          telegramSentToParentsCount = tgRes.sentToParentsCount;
         }
       }
     } catch (tgErr) {
@@ -658,6 +671,8 @@ export async function saveTeamTrainingAction(input: SaveTeamTrainingInput) {
     absentCount,
     teamSessionId,
     telegramSentCount,
+    telegramSentToPlayersCount,
+    telegramSentToParentsCount,
     telegramDeferredReason,
   };
 }

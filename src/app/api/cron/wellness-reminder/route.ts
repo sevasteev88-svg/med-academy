@@ -76,6 +76,8 @@ export async function GET(req: NextRequest) {
       const res = await sendMorningWellnessRemindersInternal({
         clubId: club.id,
         baseUrl,
+        triggerSource: "cron",
+        triggeredByUserId: null,
       });
       const sentCount = res.sentCount || 0;
       const notFilledCount = res.notFilledCount || 0;

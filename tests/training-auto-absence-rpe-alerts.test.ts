@@ -9,6 +9,7 @@ import {
   resolveWebTrainingPlayerRow,
   shouldSendImmediatePostSessionPush,
 } from "../src/lib/training-attendance-helper.ts";
+import { resolveMessagingDeliveryMode } from "../src/lib/messaging-delivery-mode.ts";
 import {
   buildWorkloadSessionRecord,
   normalizeWorkloadSessionRow,
@@ -341,22 +342,97 @@ describe("Етап 2: 1-клік оцінка RPE прямо в Telegram-бот�
 });
 
 describe("Етап 3: захист від ранніх пушів, фільтрація absent/оцінених, батьки та вечірній крон", () => {
-  it("shouldSendImmediatePostSessionPush блокує майбутні дати та ранковий ввід до 13:00", () => {
+  it("shouldSendImmediatePostSessionPush дозволяє сьогодні у будь-який час і блокує майбутні дати та microcycle_plan", () => {
     assert.deepEqual(
       shouldSendImmediatePostSessionPush({ targetDate: "2026-12-20", clubToday: "2026-12-19", clubHour: 18 }),
       { allowed: false, reason: "future_date" }
     );
     assert.deepEqual(
-      shouldSendImmediatePostSessionPush({ targetDate: "2026-12-19", clubToday: "2026-12-19", clubHour: 9 }),
-      { allowed: false, reason: "too_early_today" }
+      shouldSendImmediatePostSessionPush({
+        targetDate: "2026-12-19",
+        clubToday: "2026-12-19",
+        clubHour: 18,
+        sessionSource: "microcycle_plan",
+      }),
+      { allowed: false, reason: "microcycle_plan" }
     );
     assert.deepEqual(
-      shouldSendImmediatePostSessionPush({ targetDate: "2026-12-19", clubToday: "2026-12-19", clubHour: 13 }),
+      shouldSendImmediatePostSessionPush({ targetDate: "2026-12-19", clubToday: "2026-12-19", clubHour: 9 }),
+      { allowed: true, reason: "ok" }
+    );
+    assert.deepEqual(
+      shouldSendImmediatePostSessionPush({ targetDate: "2026-12-19", clubToday: "2026-12-19", clubHour: 21 }),
       { allowed: true, reason: "ok" }
     );
     assert.deepEqual(
       shouldSendImmediatePostSessionPush({ targetDate: "2026-12-18", clubToday: "2026-12-19", clubHour: 8 }),
       { allowed: true, reason: "ok" }
+    );
+  });
+
+  it("resolveMessagingDeliveryMode вмикає live для Telegram у production при наявності токена та блокує stub/demo/missing", () => {
+    assert.deepEqual(
+      resolveMessagingDeliveryMode({
+        nodeEnv: "production",
+        channel: "telegram",
+        messagingMode: undefined,
+        hasTelegramBotToken: true,
+      }),
+      { mode: "live", reason: "ok" }
+    );
+    assert.deepEqual(
+      resolveMessagingDeliveryMode({
+        nodeEnv: "production",
+        channel: "telegram",
+        messagingMode: "live",
+        hasTelegramBotToken: true,
+      }),
+      { mode: "live", reason: "ok" }
+    );
+    assert.deepEqual(
+      resolveMessagingDeliveryMode({
+        nodeEnv: "production",
+        channel: "telegram",
+        messagingMode: "stub",
+        hasTelegramBotToken: true,
+      }),
+      { mode: "stub", reason: "explicit_stub" }
+    );
+    assert.deepEqual(
+      resolveMessagingDeliveryMode({
+        nodeEnv: "production",
+        channel: "telegram",
+        messagingMode: "live",
+        isDemoClub: true,
+        hasTelegramBotToken: true,
+      }),
+      { mode: "stub", reason: "demo_club" }
+    );
+    assert.deepEqual(
+      resolveMessagingDeliveryMode({
+        nodeEnv: "production",
+        channel: "telegram",
+        messagingMode: "live",
+        hasTelegramBotToken: false,
+      }),
+      { mode: "missing_token", reason: "missing_telegram_token" }
+    );
+    assert.deepEqual(
+      resolveMessagingDeliveryMode({
+        nodeEnv: "development",
+        channel: "telegram",
+        messagingMode: "live",
+        hasTelegramBotToken: true,
+      }),
+      { mode: "stub", reason: "non_production" }
+    );
+    assert.deepEqual(
+      resolveMessagingDeliveryMode({
+        nodeEnv: "production",
+        channel: "sms",
+        messagingMode: undefined,
+      }),
+      { mode: "stub", reason: "non_live_channel" }
     );
   });
 
@@ -425,18 +501,42 @@ describe("Етап 3: захист від ранніх пушів, фільтр�
     assert.equal(privacy.safe, true);
   });
 
-  it("vercel.json містить валідний JSON і розклад /api/cron/post-session-reminder з fail-closed CRON_SECRET", () => {
+  it("vercel.json містить розклад /api/cron/post-session-reminder на 20:00 за Києвом (0 17,18 * * *) з DST-гардом і cooldown", () => {
     const raw = readRepoFile("vercel.json");
     const parsed = JSON.parse(raw);
     assert.ok(Array.isArray(parsed.crons));
     const entry = parsed.crons.find((c: any) => c.path === "/api/cron/post-session-reminder");
     assert.ok(entry, "vercel.json must register /api/cron/post-session-reminder");
-    assert.equal(entry.schedule, "30 17 * * *");
+    assert.equal(entry.schedule, "0 17,18 * * *");
 
     const routeSrc = readRepoFile("src/app/api/cron/post-session-reminder/route.ts");
     assert.match(routeSrc, /verifyTimingSafeSecret/);
     assert.match(routeSrc, /includeParents:\s*true/);
     assert.match(routeSrc, /CRON_SECRET/);
+    assert.match(routeSrc, /clubHour !== 20/);
+    assert.match(routeSrc, /telegram_post_session_reminder/);
+    assert.match(routeSrc, /triggerSource:\s*"cron"/);
+  });
+
+  it("source checks: реальні доставки (!isStub), audit_log та includeParents в усіх точках вводу", () => {
+    const remindersSrc = readRepoFile("src/lib/telegram-reminders-server.ts");
+    assert.match(remindersSrc, /!res\.value\.isStub/);
+    assert.match(remindersSrc, /action:\s*"telegram_morning_wellness_reminder"/);
+    assert.match(remindersSrc, /action:\s*"telegram_post_session_reminder"/);
+    assert.match(remindersSrc, /logAudit\(/);
+
+    const matchSrc = readRepoFile("src/actions/match-roster-actions.ts");
+    assert.match(matchSrc, /sendPostSessionRemindersInternal/);
+    assert.match(matchSrc, /includeParents:\s*true/);
+    assert.match(matchSrc, /triggerSource:\s*"matchday_protocol"/);
+
+    const trainingSrc = readRepoFile("src/actions/training-session-actions.ts");
+    assert.match(trainingSrc, /includeParents:\s*true/);
+    assert.match(trainingSrc, /triggerSource,/);
+
+    const coachServerSrc = readRepoFile("src/lib/coach-telegram-server.ts");
+    assert.match(coachServerSrc, /includeParents:\s*true/);
+    assert.match(coachServerSrc, /triggerSource:\s*source/);
   });
 
   it("getClubHour та getPreviousDateStr коректно обчислюють клубний час і попередню дату", () => {

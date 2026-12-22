@@ -801,12 +801,15 @@ export async function finalizeCoachTrainingSession(
       console.warn("[finalizeCoachTrainingSession] audit_log warning:", auditErr);
     }
 
-    // Автоматичні Telegram-сповіщення лише присутнім гравцям (з захистом від ранніх пушів та майбутніх дат)
+    // Автоматичні Telegram-сповіщення присутнім гравцям та батькам (< 19 років)
     let telegramSentCount = 0;
+    let telegramSentToPlayersCount = 0;
+    let telegramSentToParentsCount = 0;
     const pushGuard = shouldSendImmediatePostSessionPush({
       targetDate,
       clubToday: getClubDate(timezone),
       clubHour: getClubHour(timezone),
+      sessionSource: source,
     });
 
     if (presentPlayerIds.length > 0 && pushGuard.allowed) {
@@ -820,10 +823,15 @@ export async function finalizeCoachTrainingSession(
           sessionType: sessionTypeName,
           defaultMinutes: duration,
           playerIds: presentPlayerIds,
+          includeParents: true,
           onlyPresent: true,
+          triggerSource: source,
+          triggeredByUserId: coachUserId,
         });
         if (tgRes.success) {
           telegramSentCount = tgRes.sentCount;
+          telegramSentToPlayersCount = tgRes.sentToPlayersCount;
+          telegramSentToParentsCount = tgRes.sentToParentsCount;
         }
       } catch (tgErr) {
         console.warn("[finalizeCoachTrainingSession] post-session reminders warning:", tgErr);
@@ -841,6 +849,15 @@ export async function finalizeCoachTrainingSession(
         individual_rehab: "🩹 Реабілітація",
       };
 
+      const tgLine =
+        telegramSentCount > 0
+          ? telegramSentToParentsCount > 0
+            ? `📲 *Сповіщення:* надіслано ${telegramSentToPlayersCount} гравцям + ${telegramSentToParentsCount} батькам для оцінки навантаження\n`
+            : `📲 *Сповіщення гравцям:* надіслано ${telegramSentToPlayersCount} футболістам для оцінки навантаження\n`
+          : !pushGuard.allowed && presentPlayerIds.length > 0
+          ? `⏰ _Нагадування гравцям надійде автоматично о 20:00 у день заняття._\n`
+          : "";
+
       const successText =
         `✅ *Тренування успішно зафіксовано!*\n\n` +
         `📌 *Тип:* ${typeLabels[sessionType] || sessionType}\n` +
@@ -848,11 +865,7 @@ export async function finalizeCoachTrainingSession(
         `⚡ *Навантаження (RPE):* ${rpe}/10 (Об'єм: ${duration * rpe} AU)\n` +
         `👥 *Присутніх:* ${presentPlayerIds.length}\n` +
         `🚫 *Відсутніх (травма/RSVP):* ${absentCount}\n` +
-        (telegramSentCount > 0
-          ? `📲 *Сповіщення гравцям:* надіслано ${telegramSentCount} футболістам для оцінки навантаження\n`
-          : !pushGuard.allowed && presentPlayerIds.length > 0
-          ? `⏰ _Нагадування гравцям надійде автоматично ввечері у день заняття._\n`
-          : "") +
+        tgLine +
         (draft.surface ? `🌱 *Покриття:* ${draft.surface}\n` : "") +
         (draft.notes ? `📝 *Замітка:* ${draft.notes}\n` : "") +
         `\n_Дані автоматично синхронізовано з кабінетом аналітики та лікаря клубу._`;

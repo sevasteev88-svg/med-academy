@@ -619,6 +619,8 @@ export async function processCoachCallbackQuery(
       const res = await sendMorningWellnessRemindersInternal({
         clubId,
         baseUrl: appUrl || undefined,
+        triggerSource: "coach_bot",
+        triggeredByUserId: coachUserId,
       });
       accumulateResult(res);
     } else {
@@ -627,6 +629,8 @@ export async function processCoachCallbackQuery(
           clubId,
           teamId: tid,
           baseUrl: appUrl || undefined,
+          triggerSource: "coach_bot",
+          triggeredByUserId: coachUserId,
         });
         accumulateResult(res);
       }

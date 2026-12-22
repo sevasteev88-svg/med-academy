@@ -9,7 +9,10 @@ import {
   DEFAULT_CLUB_ID,
 } from "@/lib/auth";
 import { canUserAccessTeam, isDoctorRole } from "@/lib/team-access";
-import { getClubDate, getClubTimezone } from "@/lib/club-timezone";
+import { getClubDate, getClubHour, getClubTimezone } from "@/lib/club-timezone";
+import { sendPostSessionRemindersInternal } from "@/lib/telegram-reminders-server";
+import { shouldSendImmediatePostSessionPush } from "@/lib/training-attendance-helper";
+import { SESSION_TYPE_UA } from "@/types/workload";
 import type { MatchdayRoster } from "@/types/roster";
 import { revalidatePath } from "next/cache";
 
@@ -313,6 +316,7 @@ export type PostMatchReportResult = {
     limitMinutes: number;
     playedMinutes: number;
   }>;
+  telegramSentCount?: number;
   error?: string;
 };
 
@@ -412,6 +416,7 @@ export async function savePostMatchReportAction(
   const nowIso = new Date().toISOString();
   let savedCount = 0;
   let playersWithMinutesCount = 0;
+  const playedPlayerIds: string[] = [];
 
   for (const p of input.players) {
     if (!allowedPlayerIds.has(p.playerId)) {
@@ -424,6 +429,7 @@ export async function savePostMatchReportAction(
 
     if (played > 0) {
       playersWithMinutesCount++;
+      playedPlayerIds.push(p.playerId);
     }
 
     // Перевірка на Overexposure (перегравання ліміту лікаря)
@@ -499,6 +505,39 @@ export async function savePostMatchReportAction(
     } catch {}
   }
 
+  // 3. Автоматичне Telegram-сповіщення гравцям, які брали участь у матчі, та їхнім батькам (< 19 років)
+  let telegramSentCount = 0;
+  if (resolvedTeamId && playedPlayerIds.length > 0) {
+    try {
+      const timezone = await getClubTimezone(clubId);
+      const pushGuard = shouldSendImmediatePostSessionPush({
+        targetDate: input.matchDate,
+        clubToday: getClubDate(timezone),
+        clubHour: getClubHour(timezone),
+        sessionSource: "matchday_protocol",
+      });
+      if (pushGuard.allowed) {
+        const tgRes = await sendPostSessionRemindersInternal({
+          clubId,
+          teamId: resolvedTeamId,
+          date: input.matchDate,
+          sessionType: SESSION_TYPE_UA.match.label,
+          defaultMinutes: 90,
+          playerIds: playedPlayerIds,
+          includeParents: true,
+          onlyPresent: true,
+          triggerSource: "matchday_protocol",
+          triggeredByUserId: user.id,
+        });
+        if (tgRes.success) {
+          telegramSentCount = tgRes.sentCount;
+        }
+      }
+    } catch (tgErr) {
+      console.warn("[savePostMatchReportAction] Telegram notification warning:", tgErr);
+    }
+  }
+
   revalidatePath("/reports/matchday");
   revalidatePath("/training");
   revalidatePath("/workload");
@@ -510,5 +549,6 @@ export async function savePostMatchReportAction(
     success: true,
     savedPlayersCount: savedCount,
     overexposureAlerts,
+    telegramSentCount,
   };
 }

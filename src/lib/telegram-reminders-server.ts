@@ -2,6 +2,7 @@ import { createAdminClient } from "@/utils/supabase/admin";
 import { DEFAULT_CLUB_ID } from "@/lib/auth";
 import { getClubDate } from "@/lib/club-timezone";
 import { sendClubMessage } from "@/lib/messaging-adapter";
+import { logAudit } from "@/lib/audit";
 import { calculatePlayerAge } from "@/lib/consent-constants";
 import { isParentWellnessAllowedForAge } from "@/types/parent-portal";
 import {
@@ -33,6 +34,8 @@ export async function sendMorningWellnessRemindersInternal(options?: {
   clubId?: string;
   teamId?: string;
   baseUrl?: string;
+  triggerSource?: string;
+  triggeredByUserId?: string | null;
 }) {
   try {
     const supabase = createAdminClient();
@@ -167,6 +170,36 @@ export async function sendMorningWellnessRemindersInternal(options?: {
     const notFilledCount = notFilledPlayers.length;
 
     if (notFilledCount === 0) {
+      try {
+        await logAudit({
+          allowPublic: true,
+          clubId: resolvedClubId,
+          userId: options?.triggeredByUserId ?? null,
+          action: "telegram_morning_wellness_reminder",
+          entity: "telegram_reminder",
+          entityId: `${options?.teamId || resolvedClubId}_${today}`,
+          meta: {
+            triggerSource: options?.triggerSource || "manual_button",
+            date: today,
+            teamId: options?.teamId || null,
+            deliveryMode: "none",
+            totalPlayers,
+            notFilledCount: 0,
+            skippedAlreadyFilled: skippedCount,
+            targetedPlayerChats: 0,
+            targetedParentChats: 0,
+            deliveredToPlayers: 0,
+            deliveredToParents: 0,
+            remindedPlayersCount: 0,
+            totalDelivered: 0,
+            stubbedCount: 0,
+            failedCount: 0,
+            unboundCount: 0,
+            sampleErrors: [],
+          },
+        });
+      } catch {}
+
       return {
         success: true,
         sentCount: 0,
@@ -178,6 +211,8 @@ export async function sendMorningWellnessRemindersInternal(options?: {
         skippedCount,
         unboundCount: 0,
         failedCount: 0,
+        stubbedCount: 0,
+        deliveryMode: "none" as const,
         totalPlayers,
         message: formatMorningReminderMessage({
           totalPlayers,
@@ -261,6 +296,36 @@ export async function sendMorningWellnessRemindersInternal(options?: {
     }
 
     if (toSend.length === 0 && parentReminders.length === 0) {
+      try {
+        await logAudit({
+          allowPublic: true,
+          clubId: resolvedClubId,
+          userId: options?.triggeredByUserId ?? null,
+          action: "telegram_morning_wellness_reminder",
+          entity: "telegram_reminder",
+          entityId: `${options?.teamId || resolvedClubId}_${today}`,
+          meta: {
+            triggerSource: options?.triggerSource || "manual_button",
+            date: today,
+            teamId: options?.teamId || null,
+            deliveryMode: "none",
+            totalPlayers,
+            notFilledCount,
+            skippedAlreadyFilled: skippedCount,
+            targetedPlayerChats: 0,
+            targetedParentChats: 0,
+            deliveredToPlayers: 0,
+            deliveredToParents: 0,
+            remindedPlayersCount: 0,
+            totalDelivered: 0,
+            stubbedCount: 0,
+            failedCount: 0,
+            unboundCount,
+            sampleErrors: [],
+          },
+        });
+      } catch {}
+
       return {
         success: true,
         sentCount: 0,
@@ -272,6 +337,8 @@ export async function sendMorningWellnessRemindersInternal(options?: {
         skippedCount,
         unboundCount,
         failedCount: 0,
+        stubbedCount: 0,
+        deliveryMode: "none" as const,
         totalPlayers,
         message: formatMorningReminderMessage({
           totalPlayers,
@@ -291,6 +358,16 @@ export async function sendMorningWellnessRemindersInternal(options?: {
     const sentPlayerIds = new Set<string>();
     let sentToParentsCount = 0;
     let totalMessagesSent = 0;
+    let stubbedCount = 0;
+    let deliveryFailedMessages = 0;
+    const sampleErrorsSet = new Set<string>();
+
+    const recordError = (err: unknown) => {
+      if (sampleErrorsSet.size >= 5) return;
+      const raw = err instanceof Error ? err.message : String(err || "Unknown error");
+      const concise = raw.trim().slice(0, 140);
+      if (concise) sampleErrorsSet.add(concise);
+    };
 
     const CHUNK_SIZE = 5;
     for (let i = 0; i < toSend.length; i += CHUNK_SIZE) {
@@ -311,10 +388,15 @@ export async function sendMorningWellnessRemindersInternal(options?: {
         })
       );
       settled.forEach((res, idx) => {
-        if (res.status === "fulfilled" && res.value.success) {
+        if (res.status === "fulfilled" && res.value.success && !res.value.isStub) {
           sentPlayerIds.add(chunk[idx].player_id);
           remindedPlayerIds.add(chunk[idx].player_id);
           totalMessagesSent++;
+        } else if (res.status === "fulfilled" && res.value.isStub) {
+          stubbedCount++;
+        } else {
+          deliveryFailedMessages++;
+          recordError(res.status === "rejected" ? res.reason : res.value.error);
         }
       });
     }
@@ -337,10 +419,15 @@ export async function sendMorningWellnessRemindersInternal(options?: {
         })
       );
       settled.forEach((res, idx) => {
-        if (res.status === "fulfilled" && res.value.success) {
+        if (res.status === "fulfilled" && res.value.success && !res.value.isStub) {
           remindedPlayerIds.add(chunk[idx].player_id);
           sentToParentsCount++;
           totalMessagesSent++;
+        } else if (res.status === "fulfilled" && res.value.isStub) {
+          stubbedCount++;
+        } else {
+          deliveryFailedMessages++;
+          recordError(res.status === "rejected" ? res.reason : res.value.error);
         }
       });
     }
@@ -349,6 +436,45 @@ export async function sendMorningWellnessRemindersInternal(options?: {
     const sentToPlayersCount = sentPlayerIds.size;
     const failedCount = Math.max(0, notFilledCount - unboundCount - remindedPlayersCount);
     const sentCount = remindedPlayersCount;
+    const deliveryMode: "live" | "stub" | "mixed" | "none" =
+      totalMessagesSent > 0 && stubbedCount > 0
+        ? "mixed"
+        : totalMessagesSent > 0
+        ? "live"
+        : stubbedCount > 0
+        ? "stub"
+        : "none";
+
+    try {
+      await logAudit({
+        allowPublic: true,
+        clubId: resolvedClubId,
+        userId: options?.triggeredByUserId ?? null,
+        action: "telegram_morning_wellness_reminder",
+        entity: "telegram_reminder",
+        entityId: `${options?.teamId || resolvedClubId}_${today}`,
+        meta: {
+          triggerSource: options?.triggerSource || "manual_button",
+          date: today,
+          teamId: options?.teamId || null,
+          deliveryMode,
+          totalPlayers,
+          notFilledCount,
+          skippedAlreadyFilled: skippedCount,
+          targetedPlayerChats: toSend.length,
+          targetedParentChats: parentReminders.length,
+          deliveredToPlayers: sentToPlayersCount,
+          deliveredToParents: sentToParentsCount,
+          remindedPlayersCount,
+          totalDelivered: totalMessagesSent,
+          stubbedCount,
+          failedCount,
+          deliveryFailedMessages,
+          unboundCount,
+          sampleErrors: Array.from(sampleErrorsSet),
+        },
+      });
+    } catch {}
 
     const resultMsg = formatMorningReminderMessage({
       totalPlayers,
@@ -373,6 +499,8 @@ export async function sendMorningWellnessRemindersInternal(options?: {
       skippedCount,
       unboundCount,
       failedCount,
+      stubbedCount,
+      deliveryMode,
       totalPlayers,
       message: resultMsg,
     };
@@ -397,6 +525,8 @@ export async function sendPostSessionRemindersInternal(options: {
   includeParents?: boolean;
   onlyPresent?: boolean;
   baseUrl?: string;
+  triggerSource?: string;
+  triggeredByUserId?: string | null;
 }) {
   try {
     const supabase = createAdminClient();
@@ -404,7 +534,7 @@ export async function sendPostSessionRemindersInternal(options: {
       options.baseUrl ||
       process.env.NEXT_PUBLIC_APP_URL ||
       "https://med-academy-alpha.vercel.app";
-    const includeParents = Boolean(options.includeParents);
+    const includeParents = options.includeParents !== false;
     const onlyPresent = options.onlyPresent !== false;
 
     let resolvedClubId = options.clubId || "";
@@ -589,6 +719,16 @@ export async function sendPostSessionRemindersInternal(options: {
       }
     }
 
+    let stubbedCount = 0;
+    let failedCount = 0;
+    const sampleErrorsSet = new Set<string>();
+    const recordError = (err: unknown) => {
+      if (sampleErrorsSet.size >= 5) return;
+      const raw = err instanceof Error ? err.message : String(err || "Unknown error");
+      const concise = raw.trim().slice(0, 140);
+      if (concise) sampleErrorsSet.add(concise);
+    };
+
     const CHUNK_SIZE = 5;
     for (let i = 0; i < toSend.length; i += CHUNK_SIZE) {
       const chunk = toSend.slice(i, i + CHUNK_SIZE);
@@ -623,8 +763,13 @@ export async function sendPostSessionRemindersInternal(options: {
         })
       );
       for (const res of settled) {
-        if (res.status === "fulfilled" && res.value.success) {
+        if (res.status === "fulfilled" && res.value.success && !res.value.isStub) {
           sentToPlayersCount++;
+        } else if (res.status === "fulfilled" && res.value.isStub) {
+          stubbedCount++;
+        } else {
+          failedCount++;
+          recordError(res.status === "rejected" ? res.reason : res.value.error);
         }
       }
     }
@@ -651,13 +796,59 @@ export async function sendPostSessionRemindersInternal(options: {
         })
       );
       for (const res of settled) {
-        if (res.status === "fulfilled" && res.value.success) {
+        if (res.status === "fulfilled" && res.value.success && !res.value.isStub) {
           sentToParentsCount++;
+        } else if (res.status === "fulfilled" && res.value.isStub) {
+          stubbedCount++;
+        } else {
+          failedCount++;
+          recordError(res.status === "rejected" ? res.reason : res.value.error);
         }
       }
     }
 
     const sentCount = sentToPlayersCount + sentToParentsCount;
+    const deliveryMode: "live" | "stub" | "mixed" | "none" =
+      sentCount > 0 && stubbedCount > 0
+        ? "mixed"
+        : sentCount > 0
+        ? "live"
+        : stubbedCount > 0
+        ? "stub"
+        : "none";
+
+    try {
+      await logAudit({
+        allowPublic: true,
+        clubId: club?.id || resolvedClubId,
+        userId: options.triggeredByUserId ?? null,
+        action: "telegram_post_session_reminder",
+        entity: "telegram_reminder",
+        entityId: `${options.teamId}_${today}`,
+        meta: {
+          triggerSource: options.triggerSource || "manual_button",
+          date: today,
+          teamId: options.teamId,
+          sessionType: sessionTypeTitle,
+          durationMinutes: duration,
+          includeParents,
+          deliveryMode,
+          totalPlayers: playersList.length,
+          eligiblePlayersCount: eligiblePlayers.length,
+          skippedAlreadyRated: skippedAlreadyRatedIds.length,
+          skippedAbsent: skippedAbsentIds.length,
+          targetedPlayerChats: toSend.length,
+          targetedParentChats: parentToSend.length,
+          deliveredToPlayers: sentToPlayersCount,
+          deliveredToParents: sentToParentsCount,
+          totalDelivered: sentCount,
+          stubbedCount,
+          failedCount,
+          unboundCount,
+          sampleErrors: Array.from(sampleErrorsSet),
+        },
+      });
+    } catch {}
 
     return {
       success: true,
@@ -666,6 +857,9 @@ export async function sendPostSessionRemindersInternal(options: {
       sentToParentsCount,
       skippedCount,
       unboundCount,
+      failedCount,
+      stubbedCount,
+      deliveryMode,
       totalPlayers: playersList.length,
     };
   } catch (err: any) {
@@ -676,6 +870,9 @@ export async function sendPostSessionRemindersInternal(options: {
       sentToParentsCount: 0,
       skippedCount: 0,
       unboundCount: 0,
+      failedCount: 0,
+      stubbedCount: 0,
+      deliveryMode: "none" as const,
       totalPlayers: 0,
       error: err?.message || "Помилка відправки Telegram-сповіщень",
     };

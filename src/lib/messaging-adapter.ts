@@ -1,7 +1,13 @@
 import { createAdminClient } from "@/utils/supabase/admin";
 import { DEFAULT_CLUB_ID } from "@/lib/auth";
 import { getClubTelegramConfig } from "@/lib/club-telegram";
+import {
+  resolveMessagingDeliveryMode,
+  type MessagingDeliveryDecision,
+} from "@/lib/messaging-delivery-mode";
 import type { ClubSettings, ConsentChannel } from "@/types/database";
+
+export { resolveMessagingDeliveryMode, type MessagingDeliveryDecision };
 
 export type OutgoingMessagePayload = {
   clubId?: string;
@@ -55,24 +61,46 @@ export async function getClubMessagingSettings(
 /**
  * Замінний адаптер відправки SMS / Telegram / Email без хардкоду провайдера (п. 2, п. 12).
  * Провайдер задається клубом у settings.messaging.
- * У тестовому середовищі (NODE_ENV !== 'production' або mode === 'stub') не відправляє реальні повідомлення,
- * а використовує «заглушку відправки», яка пише в серверний лог і повертає dev-прев'ю.
+ * У тестовому середовищі (NODE_ENV !== 'production'), для demo-клубів або при явному mode === 'stub'
+ * використовує «заглушку відправки», яка пише в серверний лог і повертає isStub: true.
  */
 export async function sendClubMessage(
   payload: OutgoingMessagePayload
 ): Promise<SendMessageResult> {
   const clubId = payload.clubId || DEFAULT_CLUB_ID;
   const settings = await getClubMessagingSettings(clubId);
-  const msgConfig = settings.messaging || { mode: "stub" };
+  const msgConfig = settings.messaging || {};
+  const isDemoClub = Boolean((settings as any)?.is_demo);
 
-  const isTestEnv =
-    process.env.NODE_ENV !== "production" ||
-    msgConfig.mode !== "live" ||
-    payload.channel === "manual";
+  let telegramBotToken = "";
+  if (payload.channel === "telegram") {
+    const { botToken: clubBotToken } = await getClubTelegramConfig(clubId);
+    telegramBotToken = msgConfig.telegram_bot_token || clubBotToken;
+  }
+
+  const decision = resolveMessagingDeliveryMode({
+    nodeEnv: process.env.NODE_ENV,
+    channel: payload.channel,
+    messagingMode: msgConfig.mode ?? null,
+    isDemoClub,
+    hasTelegramBotToken: Boolean(telegramBotToken),
+  });
+
+  if (decision.mode === "missing_token") {
+    console.error(
+      `[MESSAGING_ERROR] [Club: ${clubId}] Telegram bot token is not configured (reason: ${decision.reason})`
+    );
+    return {
+      success: false,
+      providerUsed: "telegram_missing_token",
+      isStub: false,
+      error: "Telegram bot token is not configured",
+    };
+  }
 
   // ЗАГЛУШКА ВІДПРАВКИ (п. 12): у тестовому середовищі пишемо у лог і не відправляємо назовні
-  if (isTestEnv) {
-    const logHeader = `[MESSAGING_STUB] [Club: ${clubId}] [Channel: ${payload.channel.toUpperCase()}] -> To: ${payload.recipient}`;
+  if (decision.mode === "stub") {
+    const logHeader = `[MESSAGING_STUB] [Club: ${clubId}] [Reason: ${decision.reason}] [Channel: ${payload.channel.toUpperCase()}] -> To: ${payload.recipient}`;
     console.info("==================================================================");
     console.info(logHeader);
     if (payload.subject) {
@@ -98,17 +126,7 @@ export async function sendClubMessage(
   // LIVE-режим через обраного клубом провайдера:
   try {
     if (payload.channel === "telegram") {
-      const { botToken: clubBotToken } = await getClubTelegramConfig(clubId);
-      const botToken = msgConfig.telegram_bot_token || clubBotToken;
-      if (!botToken) {
-        console.info(`[MESSAGING_FALLBACK_STUB] Missing Telegram token -> ${payload.text}`);
-        return {
-          success: true,
-          providerUsed: "stub:telegram_fallback",
-          isStub: true,
-          stubPreview: payload.text,
-        };
-      }
+      const botToken = telegramBotToken;
 
       const baseBody: Record<string, unknown> = {
         chat_id: payload.recipient,

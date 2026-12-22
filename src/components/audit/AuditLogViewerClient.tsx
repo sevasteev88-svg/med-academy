@@ -31,6 +31,9 @@ const ACTION_LABELS: Record<string, { label: string; variant: "ok" | "warn" | "d
   grant_consent: { label: "✅ Надання згоди", variant: "ok" },
   revoke_consent: { label: "🚫 Відкликання згоди", variant: "danger" },
   upload_consent_scan: { label: "📄 Завантаження скану згоди", variant: "info" },
+  create_team_training: { label: "⚽ Збереження тренування", variant: "ok" },
+  telegram_morning_wellness_reminder: { label: "☀️ Telegram: ранкове нагадування (велнес)", variant: "info" },
+  telegram_post_session_reminder: { label: "🏋️ Telegram: оцінка тренування (RPE)", variant: "info" },
 };
 
 export default function AuditLogViewerClient({
