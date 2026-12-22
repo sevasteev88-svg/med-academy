@@ -4,6 +4,7 @@
 
 import crypto from "crypto";
 import {
+  DEFAULT_MONOBANK_JAR_URL,
   PRICING_PLANS,
   OFFLINE_CONSULTATION_PRICING,
   type BillingPlanCode,
@@ -12,7 +13,7 @@ import {
   type PaymentProvider,
 } from "../types/billing.ts";
 
-export { PRICING_PLANS, OFFLINE_CONSULTATION_PRICING };
+export { DEFAULT_MONOBANK_JAR_URL, PRICING_PLANS, OFFLINE_CONSULTATION_PRICING };
 
 /**
  * Перевіряє, чи є код тарифу річним (включно з legacy-тарифами)
@@ -88,6 +89,63 @@ export function calculateNextPeriodEnd(interval: "month" | "year", fromDate: Dat
     d.setMonth(d.getMonth() + 1);
   }
   return d;
+}
+
+/**
+ * Продовжує підписку без втрати вже оплачених днів, якщо поточний період ще активний.
+ */
+export function calculateExtendedPeriodEnd(
+  interval: "month" | "year",
+  existingPeriodEnd?: string | Date | null,
+  existingStatus?: SubscriptionStatus | null,
+  now: Date = new Date()
+): Date {
+  const renewableStatuses = new Set<SubscriptionStatus>([
+    "active",
+    "trialing",
+    "comped",
+    "canceled",
+  ]);
+  if (existingPeriodEnd && existingStatus && renewableStatuses.has(existingStatus)) {
+    const parsedEnd = new Date(existingPeriodEnd);
+    if (!Number.isNaN(parsedEnd.getTime()) && parsedEnd.getTime() > now.getTime()) {
+      return calculateNextPeriodEnd(interval, parsedEnd);
+    }
+  }
+  return calculateNextPeriodEnd(interval, now);
+}
+
+/**
+ * Формує короткий унікальний код платежу гравця для коментаря у Банці Monobank.
+ */
+export function formatPlayerPaymentCode(playerId: string): string {
+  const prefix = playerId.replace(/-/g, "").slice(0, 8).toUpperCase();
+  return `#MA-${prefix}`;
+}
+
+/**
+ * Формує коментар платежу для Банки Monobank із кодом гравця та ПІБ.
+ */
+export function buildMonobankJarPaymentComment(playerId: string, playerName: string): string {
+  const code = formatPlayerPaymentCode(playerId);
+  const cleanName = playerName.trim();
+  return cleanName ? `Паспорт ${code} ${cleanName}` : `Паспорт ${code}`;
+}
+
+/**
+ * Будує посилання на Банку Monobank з предзаповненою сумою та коментарем.
+ */
+export function buildMonobankJarPaymentUrl(params: {
+  jarBaseUrl?: string | null;
+  amountUah: number;
+  playerId: string;
+  playerName: string;
+}): string {
+  const rawBase = (params.jarBaseUrl || DEFAULT_MONOBANK_JAR_URL).trim() || DEFAULT_MONOBANK_JAR_URL;
+  const cleanBase = rawBase.split("?")[0].split("#")[0].replace(/\/+$/, "");
+  const comment = buildMonobankJarPaymentComment(params.playerId, params.playerName);
+  const amount = Math.round(params.amountUah);
+  return `${cleanBase}?a=${amount}&t=${encodeURIComponent(comment)}`;
 }
 
 /**

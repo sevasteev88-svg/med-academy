@@ -6,6 +6,12 @@ import {
   recordManualParentPaymentAction,
   grantCompedSubscriptionAction,
   revokeCompedSubscriptionAction,
+  setupMonobankWebhookAction,
+  resolveUnmatchedMonobankWebhookAction,
+  dismissUnmatchedMonobankWebhookAction,
+  type BillingTransactionSummary,
+  type UnmatchedMonobankWebhookItem,
+  type MonobankConfigStatus,
 } from "@/actions/billing-actions";
 import {
   sendParentPassportReminderAction,
@@ -16,7 +22,7 @@ import {
   classifyPassportExpirationStatus,
   buildPassportReminderTelegramMessage,
 } from "@/lib/passport-reminder";
-import { isAnnualPlanCode } from "@/lib/billing";
+import { buildMonobankJarPaymentUrl, isAnnualPlanCode } from "@/lib/billing";
 import type { SubscriptionStatus, BillingPlanCode } from "@/types/billing";
 import { POSITION_LABELS } from "@/lib/constants";
 
@@ -56,6 +62,9 @@ interface Props {
   monobankJarUrl: string;
   currentTeamId?: string;
   userRole?: string;
+  initialTransactions?: BillingTransactionSummary[];
+  initialUnmatchedPayments?: UnmatchedMonobankWebhookItem[];
+  monobankConfigStatus?: MonobankConfigStatus | null;
 }
 
 const PRESET_QUOTA_REASONS = [
@@ -72,10 +81,22 @@ export default function TeamSubscriptionsClient({
   monobankJarUrl,
   currentTeamId = "all",
   userRole,
+  initialTransactions = [],
+  initialUnmatchedPayments = [],
+  monobankConfigStatus = null,
 }: Props) {
   const isCoach = userRole === "coach";
   const [players, setPlayers] = useState<PlayerSubItem[]>(initialPlayers);
   const [stats, setStats] = useState<StatsData>(initialStats);
+  const [activeView, setActiveView] = useState<"players" | "history">("players");
+  const [transactions, setTransactions] = useState<BillingTransactionSummary[]>(initialTransactions);
+  const [unmatchedPayments, setUnmatchedPayments] =
+    useState<UnmatchedMonobankWebhookItem[]>(initialUnmatchedPayments);
+  const [monoStatus, setMonoStatus] = useState<MonobankConfigStatus | null>(monobankConfigStatus);
+  const [showMonoPanel, setShowMonoPanel] = useState(
+    Boolean(!isCoach && monobankConfigStatus && !(monobankConfigStatus.jarAccountId && monobankConfigStatus.hasWebhookSecret))
+  );
+  const [selectedMatchPlayer, setSelectedMatchPlayer] = useState<Record<string, string>>({});
   const [selectedTeam, setSelectedTeam] = useState<string>(currentTeamId);
   const [statusFilter, setStatusFilter] = useState<"all" | "active" | "comped" | "trialing" | "unpaid">("all");
   const [searchQuery, setSearchQuery] = useState("");
@@ -350,6 +371,126 @@ export default function TeamSubscriptionsClient({
     });
   };
 
+  // Підключення / оновлення вебхука Monobank Personal API
+  const handleSetupMonobankWebhook = () => {
+    setNotification(null);
+    startTransition(async () => {
+      const res = await setupMonobankWebhookAction({
+        appOrigin: typeof window !== "undefined" ? window.location.origin : undefined,
+      });
+      if (res.success) {
+        setMonoStatus((prev) => ({
+          hasPersonalToken: prev?.hasPersonalToken ?? true,
+          hasWebhookSecret: prev?.hasWebhookSecret ?? true,
+          jarAccountId: res.jarId || prev?.jarAccountId || null,
+          jarTitle: res.jarTitle || prev?.jarTitle || null,
+          webhookConfiguredAt: new Date().toISOString(),
+        }));
+        setNotification({
+          type: "success",
+          text: `Вебхук Monobank підключено для Банки «${res.jarTitle || res.jarId}»!`,
+        });
+      } else {
+        setNotification({
+          type: "error",
+          text: res.error || "Не вдалося підключити вебхук Monobank",
+        });
+      }
+    });
+  };
+
+  // Ручна прив'язка нерозпізнаного поповнення Банки до гравця
+  const handleResolveUnmatched = (item: UnmatchedMonobankWebhookItem) => {
+    const targetPlayerId = selectedMatchPlayer[item.id];
+    if (!targetPlayerId) {
+      setNotification({ type: "error", text: "Оберіть гравця зі списку перед зарахуванням." });
+      return;
+    }
+
+    setNotification(null);
+    startTransition(async () => {
+      const res = await resolveUnmatchedMonobankWebhookAction({
+        webhookId: item.id,
+        playerId: targetPlayerId,
+        planCode: item.planCode || undefined,
+      });
+      if (res.success) {
+        const matched = players.find((p) => p.id === targetPlayerId);
+        const isAnn = item.amountUah >= 2500;
+        const futureDate = new Date();
+        if (isAnn) futureDate.setFullYear(futureDate.getFullYear() + 1);
+        else futureDate.setMonth(futureDate.getMonth() + 1);
+
+        setUnmatchedPayments((prev) => prev.filter((x) => x.id !== item.id));
+        if (matched) {
+          const updatedPlayers = players.map((p) =>
+            p.id === targetPlayerId
+              ? {
+                  ...p,
+                  subscription: {
+                    status: "active" as SubscriptionStatus,
+                    planCode: isAnn ? "annual_2500_uah" : "monthly_250_uah",
+                    amountUah: isAnn ? 2500 : 250,
+                    billingInterval: isAnn ? "year" : "month",
+                    currentPeriodEnd: futureDate.toISOString(),
+                    compedReason: "Monobank Банка (прив'язано вручну)",
+                    isActive: true,
+                  },
+                }
+              : p
+          );
+          setPlayers(updatedPlayers);
+          recalculateStats(updatedPlayers);
+          setTransactions((prev) => [
+            {
+              id: `local-${item.id}`,
+              orderReference: `MONO-${item.statementId}`,
+              playerId: matched.id,
+              playerName: `${matched.lastName} ${matched.firstName}`.trim(),
+              teamName: matched.teamName,
+              provider: "monobank",
+              amountUah: item.amountUah,
+              status: "success",
+              paymentMethod: "monobank_jar",
+              payerName: item.counterName || null,
+              payerPhone: null,
+              comment: item.comment || null,
+              paidAt: item.timeIso || new Date().toISOString(),
+              createdAt: new Date().toISOString(),
+            },
+            ...prev,
+          ]);
+        }
+        setNotification({
+          type: "success",
+          text: res.message || "Платіж прив'язано та доступ відкрито!",
+        });
+      } else {
+        setNotification({
+          type: "error",
+          text: res.error || "Не вдалося прив'язати платіж",
+        });
+      }
+    });
+  };
+
+  // Приховати нерозпізнане поповнення (наприклад, очний прийом)
+  const handleDismissUnmatched = (item: UnmatchedMonobankWebhookItem) => {
+    setNotification(null);
+    startTransition(async () => {
+      const res = await dismissUnmatchedMonobankWebhookAction({
+        webhookId: item.id,
+        reason: "non_subscription",
+      });
+      if (res.success) {
+        setUnmatchedPayments((prev) => prev.filter((x) => x.id !== item.id));
+        setNotification({ type: "success", text: "Платіж приховано зі списку очікування." });
+      } else {
+        setNotification({ type: "error", text: res.error || "Не вдалося приховати платіж" });
+      }
+    });
+  };
+
   return (
     <div className="space-y-6">
       {/* Верхня панель заголовка */}
@@ -525,6 +666,295 @@ export default function TeamSubscriptionsClient({
         )}
       </div>
 
+      {/* Картка статусу автозарахування Monobank (тільки для лікаря/адміна) */}
+      {!isCoach && monoStatus && (
+        <div className="bg-slate-900/70 border border-slate-800 rounded-2xl p-4 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5">
+              <span
+                className={`w-2.5 h-2.5 rounded-full ${
+                  monoStatus.jarAccountId && monoStatus.hasWebhookSecret
+                    ? "bg-emerald-400"
+                    : "bg-amber-400 animate-pulse"
+                }`}
+              />
+              <span className="text-xs font-bold text-white">
+                Автозарахування Monobank (Банка):{" "}
+                {monoStatus.jarAccountId && monoStatus.hasWebhookSecret ? (
+                  <span className="text-emerald-400">
+                    Підключено{monoStatus.jarTitle ? ` · ${monoStatus.jarTitle}` : ""}
+                  </span>
+                ) : (
+                  <span className="text-amber-400">Потребує налаштування</span>
+                )}
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowMonoPanel((v) => !v)}
+              className="text-[11px] font-semibold text-sky-400 hover:text-sky-300 cursor-pointer"
+            >
+              {showMonoPanel ? "Згорнути" : "Налаштування"}
+            </button>
+          </div>
+
+          {showMonoPanel && (
+            <div className="pt-2 border-t border-slate-800/80 space-y-3 text-xs">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                <div className="p-2.5 rounded-xl bg-slate-950/70 border border-slate-800 flex items-center justify-between">
+                  <span className="text-[11px] text-slate-400">MONOBANK_PERSONAL_TOKEN</span>
+                  <span
+                    className={`text-[10px] font-bold ${
+                      monoStatus.hasPersonalToken ? "text-emerald-400" : "text-amber-400"
+                    }`}
+                  >
+                    {monoStatus.hasPersonalToken ? "✓ Задано" : "Не задано"}
+                  </span>
+                </div>
+                <div className="p-2.5 rounded-xl bg-slate-950/70 border border-slate-800 flex items-center justify-between">
+                  <span className="text-[11px] text-slate-400">MONOBANK_WEBHOOK_SECRET</span>
+                  <span
+                    className={`text-[10px] font-bold ${
+                      monoStatus.hasWebhookSecret ? "text-emerald-400" : "text-amber-400"
+                    }`}
+                  >
+                    {monoStatus.hasWebhookSecret ? "✓ Задано" : "Не задано"}
+                  </span>
+                </div>
+                <div className="p-2.5 rounded-xl bg-slate-950/70 border border-slate-800 flex items-center justify-between">
+                  <span className="text-[11px] text-slate-400">ID Банки</span>
+                  <span
+                    className={`text-[10px] font-bold font-mono ${
+                      monoStatus.jarAccountId ? "text-emerald-400" : "text-amber-400"
+                    }`}
+                  >
+                    {monoStatus.jarAccountId
+                      ? `${monoStatus.jarAccountId.slice(0, 10)}…`
+                      : "Не прив'язано"}
+                  </span>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-[11px] text-slate-400">
+                  {monoStatus.webhookConfiguredAt
+                    ? `Останнє підключення: ${new Date(monoStatus.webhookConfiguredAt).toLocaleString("uk-UA")}`
+                    : "Додайте ключі в змінні оточення та натисніть кнопку для реєстрації вебхука."}
+                </span>
+                <button
+                  type="button"
+                  disabled={isPending || !monoStatus.hasPersonalToken || !monoStatus.hasWebhookSecret}
+                  onClick={handleSetupMonobankWebhook}
+                  className="px-3.5 py-2 rounded-xl bg-sky-500/20 hover:bg-sky-500/30 border border-sky-500/40 text-sky-200 font-bold text-xs transition-colors disabled:opacity-40 cursor-pointer"
+                >
+                  🔗 Підключити / оновити вебхук Monobank
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Нерозпізнані поповнення Банки (тільки для лікаря/адміна) */}
+      {!isCoach && unmatchedPayments.length > 0 && (
+        <div className="bg-amber-500/10 border border-amber-500/35 rounded-2xl p-4 space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <div className="text-xs font-black text-amber-300 flex items-center gap-2">
+              <span>🟡</span>
+              <span>Нерозпізнані поповнення Monobank ({unmatchedPayments.length})</span>
+            </div>
+            <span className="text-[11px] text-amber-200/80">
+              Прив&apos;яжіть до гравця або сховайте, якщо це не підписка
+            </span>
+          </div>
+
+          <div className="space-y-2">
+            {unmatchedPayments.map((item) => (
+              <div
+                key={item.id}
+                className="bg-slate-950/80 border border-amber-500/25 rounded-xl p-3 flex flex-col md:flex-row md:items-center justify-between gap-3 text-xs"
+              >
+                <div className="space-y-1 min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-black text-emerald-300">{item.amountUah} грн</span>
+                    <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-200 border border-amber-500/30">
+                      {item.reason === "unexpected_amount"
+                        ? "Нестандартна сума"
+                        : item.reason === "ambiguous_player"
+                        ? "Кілька збігів"
+                        : "Не знайдено гравця"}
+                    </span>
+                    <span className="text-[10px] text-slate-400 font-mono">
+                      {new Date(item.timeIso || item.processedAt).toLocaleString("uk-UA")}
+                    </span>
+                  </div>
+                  <div className="text-[11px] text-slate-300 flex flex-wrap gap-x-3 gap-y-0.5">
+                    {item.counterName && (
+                      <span>
+                        Від: <strong className="text-white">{item.counterName}</strong>
+                      </span>
+                    )}
+                    <span>
+                      Коментар:{" "}
+                      <strong className="text-sky-200 font-mono">
+                        {item.comment || "—"}
+                      </strong>
+                    </span>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <select
+                    value={selectedMatchPlayer[item.id] || ""}
+                    onChange={(e) =>
+                      setSelectedMatchPlayer((prev) => ({
+                        ...prev,
+                        [item.id]: e.target.value,
+                      }))
+                    }
+                    className="bg-slate-900 border border-slate-700 text-slate-200 text-xs rounded-lg px-2.5 py-1.5 outline-none focus:border-sky-500 max-w-[200px]"
+                  >
+                    <option value="">Оберіть гравця...</option>
+                    {players.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.lastName} {p.firstName} ({p.teamName})
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    disabled={isPending || !selectedMatchPlayer[item.id]}
+                    onClick={() => handleResolveUnmatched(item)}
+                    className="px-3 py-1.5 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/40 text-emerald-300 font-bold text-[11px] disabled:opacity-40 cursor-pointer"
+                  >
+                    ✅ Зарахувати
+                  </button>
+                  <button
+                    type="button"
+                    disabled={isPending}
+                    onClick={() => handleDismissUnmatched(item)}
+                    className="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-400 hover:text-white text-[11px] cursor-pointer"
+                  >
+                    Сховати
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Перемикач виду: Підписки гравців / Історія оплат */}
+      {!isCoach && (
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setActiveView("players")}
+            className={`px-4 py-2 rounded-xl text-xs font-bold border transition-all cursor-pointer ${
+              activeView === "players"
+                ? "bg-sky-500/20 text-sky-300 border-sky-500/40"
+                : "bg-slate-900/60 text-slate-400 border-slate-800 hover:text-white"
+            }`}
+          >
+            👥 Підписки гравців ({players.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveView("history")}
+            className={`px-4 py-2 rounded-xl text-xs font-bold border transition-all cursor-pointer ${
+              activeView === "history"
+                ? "bg-emerald-500/20 text-emerald-300 border-emerald-500/40"
+                : "bg-slate-900/60 text-slate-400 border-slate-800 hover:text-white"
+            }`}
+          >
+            🧾 Історія оплат ({transactions.length})
+          </button>
+        </div>
+      )}
+
+      {activeView === "history" && !isCoach ? (
+        <div className="bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden shadow-xl">
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse">
+              <thead>
+                <tr className="border-b border-slate-800 bg-slate-950/70 text-[11px] font-bold text-slate-400 uppercase tracking-wider">
+                  <th className="py-3 px-4">Дата</th>
+                  <th className="py-3 px-3">Гравець</th>
+                  <th className="py-3 px-3">Команда</th>
+                  <th className="py-3 px-3">Сума</th>
+                  <th className="py-3 px-3">Спосіб</th>
+                  <th className="py-3 px-3">Статус</th>
+                  <th className="py-3 px-4">Платник / коментар</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-800/60 text-xs text-slate-300">
+                {transactions.length === 0 ? (
+                  <tr>
+                    <td colSpan={7} className="py-8 text-center text-slate-500 text-xs">
+                      Транзакцій ще немає
+                    </td>
+                  </tr>
+                ) : (
+                  transactions.map((tx) => {
+                    const providerLabel =
+                      tx.provider === "monobank"
+                        ? tx.paymentMethod === "monobank_jar"
+                          ? "Monobank авто"
+                          : "Monobank"
+                        : tx.provider === "wayforpay"
+                        ? "WayForPay"
+                        : "Вручну";
+
+                    return (
+                      <tr key={tx.id} className="hover:bg-slate-800/40 transition-colors">
+                        <td className="py-3 px-4 font-mono text-[11px] text-slate-400 whitespace-nowrap">
+                          {new Date(tx.paidAt || tx.createdAt).toLocaleString("uk-UA")}
+                        </td>
+                        <td className="py-3 px-3">
+                          <Link
+                            href={`/players/${tx.playerId}`}
+                            className="font-bold text-white hover:text-sky-300"
+                          >
+                            {tx.playerName}
+                          </Link>
+                        </td>
+                        <td className="py-3 px-3 text-slate-400">{tx.teamName}</td>
+                        <td className="py-3 px-3 font-black text-white whitespace-nowrap">
+                          {tx.amountUah} грн
+                        </td>
+                        <td className="py-3 px-3">
+                          <span className="inline-flex px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-800 text-slate-200 border border-slate-700">
+                            {providerLabel}
+                          </span>
+                        </td>
+                        <td className="py-3 px-3">
+                          {tx.status === "success" ? (
+                            <span className="inline-flex px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
+                              Оплачено
+                            </span>
+                          ) : tx.status === "pending" ? (
+                            <span className="inline-flex px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/15 text-amber-300 border border-amber-500/30">
+                              Очікує
+                            </span>
+                          ) : (
+                            <span className="inline-flex px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-500/15 text-rose-300 border border-rose-500/30">
+                              Помилка
+                            </span>
+                          )}
+                        </td>
+                        <td className="py-3 px-4 max-w-[260px] text-[11px] text-slate-400 truncate">
+                          {[tx.payerName, tx.comment || tx.payerPhone].filter(Boolean).join(" · ") || "—"}
+                        </td>
+                      </tr>
+                    );
+                  })
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      ) : (
+      <>
       {/* Панель пошуку та швидкі фільтри */}
       <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 bg-slate-900/60 border border-slate-800 rounded-2xl p-3">
         {/* Таби статусів */}
@@ -796,6 +1226,8 @@ export default function TeamSubscriptionsClient({
           </table>
         </div>
       </div>
+      </>
+      )}
 
       {/* Модалка 1: Зарахування оплати батьків */}
       {!isCoach && payTargetPlayer && (
@@ -1072,7 +1504,12 @@ export default function TeamSubscriptionsClient({
                     ? calculateDaysLeft(reminderTargetPlayer.subscription.currentPeriodEnd)
                     : -1,
                   expiryDateStr: reminderTargetPlayer.subscription?.currentPeriodEnd?.split("T")[0],
-                  paymentUrl: monobankJarUrl || "https://send.monobank.ua/jar/jzGthBnmx",
+                  paymentUrl: buildMonobankJarPaymentUrl({
+                    jarBaseUrl: monobankJarUrl,
+                    amountUah: reminderTargetPlayer.subscription?.amountUah || 250,
+                    playerId: reminderTargetPlayer.id,
+                    playerName: `${reminderTargetPlayer.lastName} ${reminderTargetPlayer.firstName}`,
+                  }),
                   planAmountUah: reminderTargetPlayer.subscription?.amountUah || 250,
                 }).replace(/<[^>]+>/g, "")}
               </div>
@@ -1107,7 +1544,12 @@ export default function TeamSubscriptionsClient({
                       ? calculateDaysLeft(reminderTargetPlayer.subscription.currentPeriodEnd)
                       : -1,
                     expiryDateStr: reminderTargetPlayer.subscription?.currentPeriodEnd?.split("T")[0],
-                    paymentUrl: monobankJarUrl || "https://send.monobank.ua/jar/jzGthBnmx",
+                    paymentUrl: buildMonobankJarPaymentUrl({
+                    jarBaseUrl: monobankJarUrl,
+                    amountUah: reminderTargetPlayer.subscription?.amountUah || 250,
+                    playerId: reminderTargetPlayer.id,
+                    playerName: `${reminderTargetPlayer.lastName} ${reminderTargetPlayer.firstName}`,
+                  }),
                     planAmountUah: reminderTargetPlayer.subscription?.amountUah || 250,
                   }).replace(/<[^>]+>/g, "");
                   navigator.clipboard.writeText(txt);

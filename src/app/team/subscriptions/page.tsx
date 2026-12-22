@@ -40,6 +40,9 @@ export default async function TeamSubscriptionsPage({
           monobankJarUrl={res.monobankJarUrl}
           currentTeamId={res.currentTeamId}
           userRole={user.role}
+          initialTransactions={res.recentTransactions}
+          initialUnmatchedPayments={res.unmatchedPayments}
+          monobankConfigStatus={res.monobankConfigStatus}
         />
       </div>
     </div>

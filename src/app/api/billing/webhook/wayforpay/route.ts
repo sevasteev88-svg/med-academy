@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { createAdminClient } from "@/utils/supabase/admin";
 import {
   PRICING_PLANS,
-  calculateNextPeriodEnd,
+  calculateExtendedPeriodEnd,
   calculateGracePeriodEnd,
   generateWayForPaySignature,
   verifyWayForPayWebhookSignature,
@@ -147,7 +147,17 @@ export async function POST(request: NextRequest) {
         // Визначаємо тривалість за сумою (2500/2000 грн = рік, 250/200 грн = місяць)
         const isAnnual = Number(tx.amount_uah) >= 1800;
         const interval = isAnnual ? "year" : "month";
-        const nextPeriodEnd = calculateNextPeriodEnd(interval);
+        const { data: existingSub } = await supabase
+          .from("player_subscriptions")
+          .select("status, current_period_end")
+          .eq("player_id", tx.player_id)
+          .maybeSingle();
+
+        const nextPeriodEnd = calculateExtendedPeriodEnd(
+          interval,
+          existingSub?.current_period_end,
+          existingSub?.status as SubscriptionStatus | undefined
+        );
 
         const cardLast4 = cardPan ? cardPan.replace(/[^0-9]/g, "").slice(-4) : null;
 

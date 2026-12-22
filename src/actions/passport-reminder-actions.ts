@@ -16,6 +16,7 @@ import {
   type ParentReminderRecord,
 } from "@/lib/passport-reminder";
 import { DEFAULT_MONOBANK_JAR_URL } from "@/types/billing";
+import { buildMonobankJarPaymentUrl } from "@/lib/billing";
 
 export interface SendReminderResult {
   success: boolean;
@@ -130,10 +131,17 @@ export async function sendParentPassportReminderAction(params: {
 
     const playerName = `${player.last_name} ${player.first_name}`;
     const expiryDateStr = currentPeriodEnd ? currentPeriodEnd.split("T")[0] : null;
-    const paymentUrl =
+    const planAmountUah = sub ? Number(sub.amount_uah) : 250;
+    const jarBaseUrl =
       (club?.settings as any)?.monobank_jar_url ||
       process.env.NEXT_PUBLIC_MONOBANK_JAR_URL ||
       DEFAULT_MONOBANK_JAR_URL;
+    const paymentUrl = buildMonobankJarPaymentUrl({
+      jarBaseUrl,
+      amountUah: planAmountUah,
+      playerId: player.id,
+      playerName,
+    });
 
     const messageText = buildPassportReminderTelegramMessage({
       parentName,
@@ -142,7 +150,7 @@ export async function sendParentPassportReminderAction(params: {
       daysLeft,
       expiryDateStr,
       paymentUrl,
-      planAmountUah: sub ? Number(sub.amount_uah) : 250,
+      planAmountUah,
     });
 
     const isExplicitSimulate = params.simulate === true;
@@ -318,7 +326,7 @@ export async function sendBulkParentPassportRemindersAction(params?: {
 
     const club = clubRes.data;
     const clubName = club?.name || "ФК «Академія»";
-    const paymentUrl =
+    const jarBaseUrl =
       (club?.settings as any)?.monobank_jar_url ||
       process.env.NEXT_PUBLIC_MONOBANK_JAR_URL ||
       DEFAULT_MONOBANK_JAR_URL;
@@ -429,6 +437,13 @@ export async function sendBulkParentPassportRemindersAction(params?: {
 
           const playerName = `${player.last_name} ${player.first_name}`;
           const expiryDateStr = currentPeriodEnd ? currentPeriodEnd.split("T")[0] : null;
+          const planAmountUah = sub ? Number(sub.amount_uah) : 250;
+          const paymentUrl = buildMonobankJarPaymentUrl({
+            jarBaseUrl,
+            amountUah: planAmountUah,
+            playerId: player.id,
+            playerName,
+          });
           const messageText = buildPassportReminderTelegramMessage({
             parentName,
             playerName,
@@ -436,7 +451,7 @@ export async function sendBulkParentPassportRemindersAction(params?: {
             daysLeft,
             expiryDateStr,
             paymentUrl,
-            planAmountUah: sub ? Number(sub.amount_uah) : 250,
+            planAmountUah,
           });
 
           const isStubMode =
