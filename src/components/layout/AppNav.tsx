@@ -74,7 +74,7 @@ const DOCTOR_GROUPS: NavGroup[] = [
     icon: "📊",
     items: [
       { href: "/statistics", label: "Статистика", icon: "📊", description: "Ключові показники та графіки" },
-      { href: "/reports/weekly", label: "Тижневий звіт", icon: "📋", description: "Зведений аналітичний звіт лікаря" },
+      { href: "/reports/weekly", label: "Звіт за період", icon: "📋", description: "Медицина, навантаження (ACWR) та велнес" },
       { href: "/reports/patterns", label: "Патерни травм", icon: "🔍", description: "Аналіз факторів і кореляцій" },
     ],
   },
@@ -128,6 +128,7 @@ const COACH_GROUPS: NavGroup[] = [
       { href: "/training", label: "Тренування", icon: "⏱️", description: "Журнал занять та RPE" },
       { href: "/wellness", label: "Велнес", icon: "⚡", description: "Самопочуття гравців команди" },
       { href: "/workload", label: "Навантаження", icon: "📊", description: "Аналіз тренувального обсягу" },
+      { href: "/reports/weekly", label: "Звіт за період", icon: "📋", description: "Готовність, навантаження (ACWR) та велнес" },
       { href: "/exposures", label: "Експозиція", icon: "⏱️", description: "Ігровий та тренувальний час" },
       { href: "/hydration", label: "Гідратація", icon: "💧", description: "Контроль водного балансу" },
       { href: "/reports/matchday", label: "Заявка на матч", icon: "📜", description: "Матч-протокол та допуск" },

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import TelegramDigestModal from "./TelegramDigestModal";
 import { isIllnessCase } from "@/lib/constants";
 
@@ -12,6 +12,31 @@ type ReportAIConfig = {
   hasAnthropicKey: boolean;
 };
 
+type ReportFlaggedWorkload = {
+  playerId: string;
+  firstName: string;
+  lastName: string;
+  teamName: string;
+  acuteLoad: number;
+  weeklyChronicAverage: number;
+  acwr: number | null;
+  riskZone: string;
+  periodTotalAu: number;
+};
+
+type ReportFlaggedWellness = {
+  playerId: string;
+  firstName: string;
+  lastName: string;
+  teamName: string;
+  filledDays: number;
+  totalDays: number;
+  redDays: number;
+  yellowDays: number;
+  painDays: number;
+  illnessDays: number;
+};
+
 type ReportData = {
   activeInjuries: any[];
   rehabInjuries: any[];
@@ -20,6 +45,40 @@ type ReportData = {
   totalPlayers: number;
   availablePlayers: number;
   unavailablePlayers: number;
+  periodFrom?: string;
+  periodTo?: string;
+  daysCount?: number;
+  teamLabel?: string;
+  newInjuriesCount?: number;
+  newIllnessesCount?: number;
+  returnedCount?: number;
+  workloadSummary?: {
+    totalPeriodAu: number;
+    uniqueSessionsCount: number;
+    fifa11Pct: number;
+    sweetSpotCount: number;
+    cautionCount: number;
+    dangerCount: number;
+    underloadCount: number;
+    insufficientCount: number;
+    flaggedPlayers: ReportFlaggedWorkload[];
+  };
+  wellnessSummary?: {
+    compliancePct: number;
+    completedEntries: number;
+    expectedEntries: number;
+    playerSubmissionsCount: number;
+    parentSubmissionsCount: number;
+    greenCount: number;
+    yellowCount: number;
+    redCount: number;
+    avgSleepQuality: number | null;
+    avgFatigue: number | null;
+    avgSoreness: number | null;
+    painReportsCount: number;
+    illnessReportsCount: number;
+    flaggedPlayers: ReportFlaggedWellness[];
+  };
 };
 
 export default function WeeklyReportAI({
@@ -40,6 +99,13 @@ export default function WeeklyReportAI({
     provider?: string;
     model?: string;
   } | null>(null);
+
+  // Скидаємо попередньо згенерований звіт при зміні періоду або команди
+  useEffect(() => {
+    setReport(null);
+    setError(null);
+    setGeneratedMeta(null);
+  }, [data.periodFrom, data.periodTo, data.teamLabel]);
 
   async function generateReport() {
     setLoading(true);
@@ -90,20 +156,38 @@ export default function WeeklyReportAI({
     year: "numeric",
   });
 
+  const periodLabel =
+    data.periodFrom && data.periodTo
+      ? `${data.periodFrom} — ${data.periodTo}${data.daysCount ? ` (${data.daysCount} дн.)` : ""}`
+      : todayStr;
+
   const sportInjuriesCount = data.activeInjuries.filter((i) => !isIllnessCase(i)).length;
   const illnessesCount = data.activeInjuries.length - sportInjuriesCount;
 
-  const telegramDigest = `🏥 *ТИЖНЕВИЙ РАПОРТ ДОСТУПНОСТІ СКЛАДУ*
-📅 *${todayStr}*
+  const acwrLines = data.workloadSummary
+    ? `\n📊 *Навантаження (ACWR):*
+🔴 Спайк (≥1.5): *${data.workloadSummary.dangerCount}* · 🟡 Контроль: *${data.workloadSummary.cautionCount}* · 🟢 Оптимум: *${data.workloadSummary.sweetSpotCount}*
+⏱️ Обсяг за період: *${data.workloadSummary.totalPeriodAu} AU* (${data.workloadSummary.uniqueSessionsCount} сесій)\n`
+    : "";
 
-📊 *Статус обойми академії:*
+  const wellnessLines = data.wellnessSummary
+    ? `\n⚡ *Ранковий велнес:*
+📋 Заповнення: *${data.wellnessSummary.compliancePct}%* (${data.wellnessSummary.completedEntries}/${data.wellnessSummary.expectedEntries})
+🟢 ${data.wellnessSummary.greenCount} · 🟡 ${data.wellnessSummary.yellowCount} · 🔴 ${data.wellnessSummary.redCount}
+👨‍👩‍👦 Анкети батьків: *${data.wellnessSummary.parentSubmissionsCount}*\n`
+    : "";
+
+  const telegramDigest = `🏥 *ЗВЕДЕНИЙ РАПОРТ ЗА ПЕРІОД*
+📅 *${periodLabel}*${data.teamLabel ? `\n👥 *${data.teamLabel}*` : ""}
+
+📊 *Доступність складу:*
 🟢 Готові до тренувань/матчів: *${data.availablePlayers ?? 0}*
 🟡 Обмежене навантаження / реабілітація: *${data.rehabInjuries?.length ?? 0}*
 🔴 Травмовані (лазарет): *${sportInjuriesCount}*
 🤒 Захворювання (ГРВІ / лікарняний): *${illnessesCount}*
 👥 Всього гравців: *${data.totalPlayers ?? 0}*
-
-🔒 _Повний клінічний звіт та плани відновлення доступні у закритій медичній системі._`;
+${acwrLines}${wellnessLines}
+🔒 _Повні деталі доступні у закритій системі клубу._`;
 
   async function copyToClipboard() {
     if (!report) return;
@@ -114,93 +198,100 @@ export default function WeeklyReportAI({
 
   return (
     <div className="space-y-6">
-      {/* Статистика вхідних даних */}
-      <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
-        <MiniStat label="Активні травми" value={sportInjuriesCount} color="text-status-danger" />
-        <MiniStat label="Захворювання" value={illnessesCount} color="text-cyan-400" />
-        <MiniStat label="Реабілітація" value={data.rehabInjuries.length} color="text-status-warn" />
-        <MiniStat label="PHV/Ризик" value={data.maturationAlerts.length} color="text-status-warn" />
-        <MiniStat
-          label="Доступність"
-          value={`${data.availablePlayers}/${data.totalPlayers}`}
-          color="text-status-ok"
-        />
+      {/* Статистика вхідних даних (ховається при друку PDF) */}
+      <div className="print:hidden space-y-4">
+        <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
+          <MiniStat label="Активні травми" value={sportInjuriesCount} color="text-status-danger" />
+          <MiniStat label="Захворювання" value={illnessesCount} color="text-cyan-400" />
+          <MiniStat label="Реабілітація" value={data.rehabInjuries.length} color="text-status-warn" />
+          <MiniStat label="PHV/Ризик" value={data.maturationAlerts.length} color="text-status-warn" />
+          <MiniStat
+            label="Доступність"
+            value={`${data.availablePlayers}/${data.totalPlayers}`}
+            color="text-status-ok"
+          />
+        </div>
+
+        {/* Перемикач ШІ-провайдера */}
+        <div className="flex flex-wrap items-center justify-between gap-2 bg-surface rounded-xl border border-slate-800 px-3.5 py-2.5">
+          <span className="text-xs text-slate-400 font-medium">
+            ШІ-провайдер для звіту:
+          </span>
+          <div className="inline-flex items-center gap-1 bg-slate-950 p-1 rounded-lg border border-slate-800">
+            <button
+              type="button"
+              disabled={loading}
+              onClick={() => setSelectedProvider("gemini")}
+              className={`px-3 py-1 rounded-md text-xs font-semibold transition-all flex items-center gap-1.5 ${
+                selectedProvider === "gemini"
+                  ? "bg-brand-blue text-white shadow-sm"
+                  : "text-slate-400 hover:text-white"
+              }`}
+            >
+              <span>✨ Gemini</span>
+              {aiConfig && !aiConfig.hasGeminiKey && (
+                <span className="text-[10px] text-amber-300" title="GEMINI_API_KEY не налаштований на сервері">
+                  (немає ключа)
+                </span>
+              )}
+            </button>
+            <button
+              type="button"
+              disabled={loading}
+              onClick={() => setSelectedProvider("anthropic")}
+              className={`px-3 py-1 rounded-md text-xs font-semibold transition-all flex items-center gap-1.5 ${
+                selectedProvider === "anthropic"
+                  ? "bg-amber-500 text-slate-950 shadow-sm"
+                  : "text-slate-400 hover:text-white"
+              }`}
+            >
+              <span>🟠 Claude</span>
+              {aiConfig && !aiConfig.hasAnthropicKey && (
+                <span className="text-[10px] text-amber-300" title="ANTHROPIC_API_KEY не налаштований на сервері">
+                  (немає ключа)
+                </span>
+              )}
+            </button>
+          </div>
+        </div>
+
+        {/* Кнопка генерації + Telegram */}
+        {!report && (
+          <div className="flex flex-col sm:flex-row gap-2.5">
+            <button
+              onClick={generateReport}
+              disabled={loading}
+              className="flex-1 bg-brand-blue hover:bg-blue-700 disabled:opacity-50 text-white font-bold py-4 px-6 rounded-xl transition-all shadow-lg shadow-brand-blue/20 text-sm cursor-pointer"
+            >
+              {loading ? (
+                <span className="flex items-center justify-center gap-3">
+                  <Spinner />
+                  ШІ аналізує дані…
+                </span>
+              ) : selectedProvider === "gemini" ? (
+                "🤖 Згенерувати ШІ-звіт за період (Gemini)"
+              ) : (
+                "🤖 Згенерувати ШІ-звіт за період (Claude)"
+              )}
+            </button>
+            <div className="flex items-stretch">
+              <TelegramDigestModal defaultMessage={telegramDigest} />
+            </div>
+          </div>
+        )}
+
+        {error && (
+          <div className="bg-status-danger/10 border border-status-danger/20 rounded-xl p-4 text-sm text-status-danger">
+            {error}
+          </div>
+        )}
       </div>
 
-      {/* Перемикач ШІ-провайдера */}
-      <div className="flex flex-wrap items-center justify-between gap-2 bg-surface rounded-xl border border-slate-800 px-3.5 py-2.5">
-        <span className="text-xs text-slate-400 font-medium">
-          ШІ-провайдер для звіту:
-        </span>
-        <div className="inline-flex items-center gap-1 bg-slate-950 p-1 rounded-lg border border-slate-800">
-          <button
-            type="button"
-            disabled={loading}
-            onClick={() => setSelectedProvider("gemini")}
-            className={`px-3 py-1 rounded-md text-xs font-semibold transition-all flex items-center gap-1.5 ${
-              selectedProvider === "gemini"
-                ? "bg-brand-blue text-white shadow-sm"
-                : "text-slate-400 hover:text-white"
-            }`}
-          >
-            <span>✨ Gemini</span>
-            {aiConfig && !aiConfig.hasGeminiKey && (
-              <span className="text-[10px] text-amber-300" title="GEMINI_API_KEY не налаштований на сервері">
-                (немає ключа)
-              </span>
-            )}
-          </button>
-          <button
-            type="button"
-            disabled={loading}
-            onClick={() => setSelectedProvider("anthropic")}
-            className={`px-3 py-1 rounded-md text-xs font-semibold transition-all flex items-center gap-1.5 ${
-              selectedProvider === "anthropic"
-                ? "bg-amber-500 text-slate-950 shadow-sm"
-                : "text-slate-400 hover:text-white"
-            }`}
-          >
-            <span>🟠 Claude</span>
-            {aiConfig && !aiConfig.hasAnthropicKey && (
-              <span className="text-[10px] text-amber-300" title="ANTHROPIC_API_KEY не налаштований на сервері">
-                (немає ключа)
-              </span>
-            )}
-          </button>
-        </div>
-      </div>
-
-      {/* Кнопка генерації */}
-      {!report && (
-        <button
-          onClick={generateReport}
-          disabled={loading}
-          className="w-full bg-brand-blue hover:bg-blue-700 disabled:opacity-50 text-white font-bold py-4 px-6 rounded-xl transition-all shadow-lg shadow-brand-blue/20 text-sm"
-        >
-          {loading ? (
-            <span className="flex items-center justify-center gap-3">
-              <Spinner />
-              ШІ аналізує дані…
-            </span>
-          ) : selectedProvider === "gemini" ? (
-            "🤖 Згенерувати тижневий звіт (Gemini)"
-          ) : (
-            "🤖 Згенерувати тижневий звіт (Claude)"
-          )}
-        </button>
-      )}
-
-      {error && (
-        <div className="bg-status-danger/10 border border-status-danger/20 rounded-xl p-4 text-sm text-status-danger">
-          {error}
-        </div>
-      )}
-
-      {/* Звіт */}
+      {/* Звіт (текст друкується в PDF) */}
       {report && (
         <div className="space-y-4">
           {/* Тулбар */}
-          <div className="flex flex-wrap items-center gap-3">
+          <div className="print:hidden flex flex-wrap items-center gap-3">
             <button
               onClick={generateReport}
               disabled={loading}

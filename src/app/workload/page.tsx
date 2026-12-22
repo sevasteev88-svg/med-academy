@@ -195,6 +195,13 @@ export default async function WorkloadPage({
 
           <div className="flex items-center gap-2.5 flex-wrap">
             <a
+              href="/reports/weekly"
+              className="px-3.5 py-2 rounded-xl bg-sky-600/20 hover:bg-sky-600/30 text-xs font-bold text-sky-300 border border-sky-500/35 transition-all flex items-center gap-1.5"
+            >
+              <span>📋</span>
+              <span>Звіт за період</span>
+            </a>
+            <a
               href="/training"
               className="px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-black transition-all flex items-center gap-1.5 shadow-md shadow-amber-500/20 active:scale-95"
             >

@@ -49,6 +49,17 @@ export default async function TeamReadinessPage({
           </div>
 
           <div className="flex items-center gap-2 flex-wrap">
+            <Link
+              href={
+                result.currentTeamId
+                  ? `/reports/weekly?teamId=${result.currentTeamId}`
+                  : "/reports/weekly"
+              }
+              className="px-3.5 py-2 rounded-xl bg-indigo-500/15 border border-indigo-500/35 hover:bg-indigo-500/25 text-xs font-bold text-indigo-300 transition-all flex items-center gap-1.5"
+            >
+              <span>📋</span>
+              <span>Звіт за період</span>
+            </Link>
             <CoachWeeklyTelegramModal
               teamId={result.currentTeamId || ""}
               teamName={
