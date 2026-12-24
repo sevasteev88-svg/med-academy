@@ -32,7 +32,7 @@ export default function WearablesBiometricsCard({
   const latest = entries[0] || null;
 
   // Форма додавання або корекції
-  const [deviceType, setDeviceType] = useState<WearableDeviceType>("whoop");
+  const [deviceType, setDeviceType] = useState<WearableDeviceType | "">("");
   const [date, setDate] = useState<string>(new Date().toISOString().split("T")[0]);
   const [recoveryScore, setRecoveryScore] = useState<number>(84);
   const [hrvRmssd, setHrvRmssd] = useState<number>(78);
@@ -44,6 +44,10 @@ export default function WearablesBiometricsCard({
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg(null);
+    if (!deviceType) {
+      setErrorMsg("Будь ласка, оберіть пристрій зі списку");
+      return;
+    }
 
     startTransition(async () => {
       const res = await saveWearableBiometricsAction({
@@ -319,9 +323,10 @@ export default function WearablesBiometricsCard({
               <label className="block text-[11px] text-slate-400 mb-1">Пристрій</label>
               <select
                 value={deviceType}
-                onChange={(e) => setDeviceType(e.target.value as WearableDeviceType)}
+                onChange={(e) => setDeviceType(e.target.value as WearableDeviceType | "")}
                 className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white"
               >
+                <option value="">— Не обрано —</option>
                 <option value="whoop">WHOOP 4.0</option>
                 <option value="apple_watch">Apple Watch</option>
                 <option value="garmin">Garmin</option>

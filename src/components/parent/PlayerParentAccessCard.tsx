@@ -5,11 +5,13 @@ import QRCode from "qrcode";
 import Card from "@/components/ui/Card";
 import {
   generateParentPortalLinkAction,
+  getParentMedicalCertificateSignedUrlAction,
   markParentMessagesReadAction,
   revokeParentPortalTokenAction,
 } from "@/actions/parent-portal-actions";
 import {
   PARENT_MESSAGE_CATEGORY_META,
+  type ParentMedicalCertificateFile,
   type ParentMessageRecord,
   type ParentPortalTokenInfo,
 } from "@/types/parent-portal";
@@ -19,6 +21,7 @@ type Props = {
   playerName: string;
   initialTokens: ParentPortalTokenInfo[];
   initialMessages: ParentMessageRecord[];
+  initialCertificates?: ParentMedicalCertificateFile[];
 };
 
 export default function PlayerParentAccessCard({
@@ -26,9 +29,12 @@ export default function PlayerParentAccessCard({
   playerName,
   initialTokens,
   initialMessages,
+  initialCertificates = [],
 }: Props) {
   const [tokens, setTokens] = useState<ParentPortalTokenInfo[]>(initialTokens);
   const [messages, setMessages] = useState<ParentMessageRecord[]>(initialMessages);
+  const [showAllMessages, setShowAllMessages] = useState(false);
+  const [openingCertPath, setOpeningCertPath] = useState<string | null>(null);
   const [label, setLabel] = useState("Сімейний доступ (Батьки)");
   const [generatedUrl, setGeneratedUrl] = useState<string | null>(null);
   const [qrDataUrl, setQrDataUrl] = useState<string | null>(null);
@@ -104,6 +110,21 @@ export default function PlayerParentAccessCard({
       await markParentMessagesReadAction(playerId);
       setMessages((prev) => prev.map((m) => ({ ...m, is_read_by_staff: true })));
     });
+  };
+
+  const handleOpenCertificate = async (storagePath: string) => {
+    setErrorMsg(null);
+    setOpeningCertPath(storagePath);
+    try {
+      const res = await getParentMedicalCertificateSignedUrlAction(playerId, storagePath);
+      if (res.error || !res.url) {
+        setErrorMsg(res.error || "Не вдалося відкрити файл довідки.");
+        return;
+      }
+      window.open(res.url, "_blank", "noopener,noreferrer");
+    } finally {
+      setOpeningCertPath(null);
+    }
   };
 
   return (
@@ -229,6 +250,51 @@ export default function PlayerParentAccessCard({
         </div>
       )}
 
+      {/* Завантажені довідки та аналізи від батьків */}
+      {initialCertificates.length > 0 && (
+        <div className="space-y-2 pt-2 border-t border-slate-800/80">
+          <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+            📎 Завантажені довідки та аналізи ({initialCertificates.length})
+          </div>
+          <div className="space-y-1.5">
+            {initialCertificates.map((cert) => (
+              <div
+                key={cert.path}
+                className="px-3 py-2.5 rounded-xl bg-slate-950/70 border border-sky-500/25 flex items-center justify-between gap-3 text-xs"
+              >
+                <div className="min-w-0">
+                  <div className="font-semibold text-white truncate">
+                    {cert.displayName}
+                  </div>
+                  <div className="text-[10px] text-slate-400">
+                    {cert.sizeBytes != null ? `${Math.round(cert.sizeBytes / 1024)} КБ` : "Файл"}
+                    {cert.createdAt
+                      ? ` · ${new Date(cert.createdAt).toLocaleString("uk-UA", {
+                          day: "2-digit",
+                          month: "2-digit",
+                          year: "numeric",
+                          hour: "2-digit",
+                          minute: "2-digit",
+                        })}`
+                      : ""}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => handleOpenCertificate(cert.path)}
+                  disabled={openingCertPath === cert.path}
+                  className="px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 disabled:opacity-50 text-white text-[11px] font-bold transition cursor-pointer shrink-0"
+                >
+                  {openingCertPath === cert.path
+                    ? "Відкриття..."
+                    : "Відкрити / Завантажити"}
+                </button>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
       {/* Повідомлення від батьків */}
       {messages.length > 0 && (
         <div className="space-y-2 pt-2 border-t border-slate-800/80">
@@ -247,7 +313,7 @@ export default function PlayerParentAccessCard({
             )}
           </div>
           <div className="space-y-1.5">
-            {messages.slice(0, 5).map((m) => {
+            {(showAllMessages ? messages : messages.slice(0, 5)).map((m) => {
               const meta = PARENT_MESSAGE_CATEGORY_META[m.category];
               return (
                 <div
@@ -276,6 +342,17 @@ export default function PlayerParentAccessCard({
               );
             })}
           </div>
+          {messages.length > 5 && (
+            <button
+              type="button"
+              onClick={() => setShowAllMessages((prev) => !prev)}
+              className="text-[11px] text-sky-400 hover:underline cursor-pointer"
+            >
+              {showAllMessages
+                ? "Згорнути"
+                : `Показати всі (${messages.length})`}
+            </button>
+          )}
         </div>
       )}
     </Card>

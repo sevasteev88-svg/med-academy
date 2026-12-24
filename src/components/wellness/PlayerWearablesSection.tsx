@@ -45,7 +45,7 @@ export function PlayerWearablesSection({
   const [aiConsentGranted, setAiConsentGranted] = useState(true);
 
   // Стан полів форми
-  const [deviceType, setDeviceType] = useState<WearableDeviceType>("whoop");
+  const [deviceType, setDeviceType] = useState<WearableDeviceType | null>(null);
   const [restingHr, setRestingHr] = useState<string>("");
   const [hrv, setHrv] = useState<string>("");
   const [hrvMetric, setHrvMetric] = useState<HrvMetricType>("rmssd");
@@ -79,18 +79,7 @@ export function PlayerWearablesSection({
     };
   }, [playerId]);
 
-  // 2. Відновлення запам'ятованого пристрою з localStorage
-  useEffect(() => {
-    if (typeof window !== "undefined") {
-      const savedDevice = localStorage.getItem("med_academy_wearable_device") as WearableDeviceType;
-      if (savedDevice && SUPPORTED_DEVICE_PROFILES[savedDevice]) {
-        setDeviceType(savedDevice);
-        setHrvMetric(SUPPORTED_DEVICE_PROFILES[savedDevice].defaultHrvMetric);
-      }
-    }
-  }, []);
-
-  // 3. Ініціалізація або синхронізація сну з батьківського компонента (8.1 sleep_hours)
+  // 2. Ініціалізація при наявних сьогоднішніх даних годинника (без авто-копіювання сну з 8.1)
   useEffect(() => {
     if (initialData) {
       setDeviceType(initialData.device_type);
@@ -114,24 +103,23 @@ export function PlayerWearablesSection({
       ) {
         setIsOpen(true);
       }
-    } else if (parentSleepHours && parentSleepHours > 0 && !sleepHoursPart) {
-      // Авто-перенесення вибраних годин сну з форми 8.1
-      const totalMins = Math.round(parentSleepHours * 60);
-      const hrs = Math.floor(totalMins / 60);
-      const mins = totalMins % 60;
-      setSleepHoursPart(String(hrs));
-      setSleepMinPart(mins > 0 ? String(mins) : "0");
     }
-  }, [initialData, parentSleepHours]);
+  }, [initialData]);
 
-  // Зміна типу пристрою (зберігається в localStorage)
-  const handleDeviceChange = (type: WearableDeviceType) => {
+  // Зміна типу пристрою
+  const handleDeviceChange = (type: WearableDeviceType | null) => {
     setDeviceType(type);
+    if (!type) {
+      setRestingHr("");
+      setHrv("");
+      setSleepHoursPart("");
+      setSleepMinPart("");
+      setDeviceScore("");
+      onChange(null);
+      return;
+    }
     const prof = SUPPORTED_DEVICE_PROFILES[type] || SUPPORTED_DEVICE_PROFILES.other;
     setHrvMetric(prof.defaultHrvMetric);
-    if (typeof window !== "undefined") {
-      localStorage.setItem("med_academy_wearable_device", type);
-    }
   };
 
   // Розрахунок загальних хвилин сну
@@ -144,6 +132,11 @@ export function PlayerWearablesSection({
 
   // Повідомлення батьківського компонента про зміни
   useEffect(() => {
+    if (!deviceType) {
+      onChange(null);
+      return;
+    }
+
     const rhrVal = restingHr ? parseInt(restingHr, 10) : null;
     const hrvVal = hrv ? parseFloat(hrv) : null;
     const scoreVal = deviceScore ? parseFloat(deviceScore) : null;
@@ -280,7 +273,7 @@ export function PlayerWearablesSection({
     );
   }
 
-  const currentProfile = SUPPORTED_DEVICE_PROFILES[deviceType] || SUPPORTED_DEVICE_PROFILES.other;
+  const currentProfile = deviceType ? (SUPPORTED_DEVICE_PROFILES[deviceType] || SUPPORTED_DEVICE_PROFILES.other) : null;
 
   return (
     <div className="rounded-2xl border border-slate-800 bg-slate-950/60 overflow-hidden transition-all shadow-sm">
@@ -308,7 +301,7 @@ export function PlayerWearablesSection({
         </div>
 
         <div className="flex items-center gap-2">
-          {totalSleepMinutes || restingHr || hrv ? (
+          {deviceType !== null && Boolean(totalSleepMinutes || restingHr || hrv || deviceScore) ? (
             <span className="text-[10px] font-mono font-bold text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded-md border border-emerald-500/20">
               Внесено
             </span>
@@ -355,11 +348,27 @@ export function PlayerWearablesSection({
             </div>
           )}
 
+          <div className="p-2.5 rounded-xl bg-slate-900/70 border border-slate-800 text-[11px] text-slate-300">
+            Заповнюй, лише якщо користуєшся смарт-годинником або фітнес-браслетом.
+          </div>
+
           {/* 1. ВИБІР ТИПУ ПРИСТРОЮ */}
           <div className="space-y-1.5">
             <label className="text-[11px] font-bold text-slate-300 block">
               Тип пристрою (годинник / трекер):
             </label>
+            <button
+              type="button"
+              onClick={() => handleDeviceChange(null)}
+              className={`w-full py-2 px-3 rounded-xl border text-xs font-medium flex items-center justify-center gap-1.5 transition-all ${
+                deviceType === null
+                  ? "border-sky-400 bg-sky-500/20 text-white shadow-sm"
+                  : "border-slate-800 bg-slate-900/60 text-slate-400 hover:text-slate-200"
+              }`}
+            >
+              <span>🚫</span>
+              <span>Не обрано (немає годинника)</span>
+            </button>
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
               {(["whoop", "apple_watch", "garmin", "other"] as WearableDeviceType[]).map((dev) => {
                 const p = SUPPORTED_DEVICE_PROFILES[dev];
@@ -384,6 +393,11 @@ export function PlayerWearablesSection({
           </div>
 
           {/* 2. ПОЛЯ ВВЕДЕННЯ БІОМЕТРІЇ В РЯДОК */}
+          {deviceType === null ? (
+            <div className="p-3 rounded-xl bg-slate-900/40 border border-slate-800/80 text-[11px] text-slate-400 text-center">
+              Обери свій пристрій вище, щоб ввести показники з годинника.
+            </div>
+          ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             {/* Пульс спокою */}
             <div className="space-y-1">
@@ -399,7 +413,7 @@ export function PlayerWearablesSection({
                 max={220}
                 value={restingHr}
                 onChange={(e) => setRestingHr(e.target.value)}
-                placeholder="напр. 48"
+                placeholder="З додатка годинника"
                 className="w-full bg-slate-900/80 border border-slate-800 rounded-xl px-3 py-2 text-xs text-white placeholder-slate-600 focus:outline-none focus:border-sky-400"
               />
               {rhrWarn && (
@@ -426,7 +440,7 @@ export function PlayerWearablesSection({
                 max={350}
                 value={hrv}
                 onChange={(e) => setHrv(e.target.value)}
-                placeholder="напр. 72"
+                placeholder="З додатка годинника"
                 className="w-full bg-slate-900/80 border border-slate-800 rounded-xl px-3 py-2 text-xs text-white placeholder-slate-600 focus:outline-none focus:border-sky-400"
               />
               {hrvWarn && (
@@ -451,7 +465,7 @@ export function PlayerWearablesSection({
                   max={24}
                   value={sleepHoursPart}
                   onChange={(e) => setSleepHoursPart(e.target.value)}
-                  placeholder="Год (напр. 7)"
+                  placeholder="Год"
                   className="bg-slate-900/80 border border-slate-800 rounded-xl px-3 py-2 text-xs text-white placeholder-slate-600 focus:outline-none focus:border-sky-400"
                 />
                 <input
@@ -460,7 +474,7 @@ export function PlayerWearablesSection({
                   max={59}
                   value={sleepMinPart}
                   onChange={(e) => setSleepMinPart(e.target.value)}
-                  placeholder="Хв (напр. 45)"
+                  placeholder="Хв"
                   className="bg-slate-900/80 border border-slate-800 rounded-xl px-3 py-2 text-xs text-white placeholder-slate-600 focus:outline-none focus:border-sky-400"
                 />
               </div>
@@ -475,10 +489,10 @@ export function PlayerWearablesSection({
             <div className="space-y-1">
               <div className="flex items-center justify-between">
                 <label className="text-[11px] font-semibold text-slate-300">
-                  {currentProfile.defaultScoreName || "Показник пристрою"}
+                  {currentProfile?.defaultScoreName || "Показник пристрою"}
                 </label>
                 <span className="text-[10px] text-slate-500 font-mono">
-                  {currentProfile.scoreUnit || "бал"}
+                  {currentProfile?.scoreUnit || "бал"}
                 </span>
               </div>
               <input
@@ -487,11 +501,12 @@ export function PlayerWearablesSection({
                 max={100}
                 value={deviceScore}
                 onChange={(e) => setDeviceScore(e.target.value)}
-                placeholder={currentProfile.scorePlaceholder || "напр. 85"}
+                placeholder={currentProfile?.scorePlaceholder || "З додатка годинника"}
                 className="w-full bg-slate-900/80 border border-slate-800 rounded-xl px-3 py-2 text-xs text-white placeholder-slate-600 focus:outline-none focus:border-sky-400"
               />
             </div>
           </div>
+          )}
 
           <div className="pt-1 text-[10px] text-slate-500 flex items-center justify-between border-t border-slate-800/40">
             <span>{WEARABLES_DISCLAIMER_TEXT}</span>

@@ -75,7 +75,7 @@ export const SUPPORTED_DEVICE_PROFILES: Record<WearableDeviceType, DeviceProfile
     icon: "⭕",
     defaultHrvMetric: "rmssd",
     defaultScoreName: "Recovery",
-    scorePlaceholder: "Recovery % (напр. 85)",
+    scorePlaceholder: "Recovery % (з додатка WHOOP)",
     scoreUnit: "%",
   },
   apple_watch: {
@@ -93,7 +93,7 @@ export const SUPPORTED_DEVICE_PROFILES: Record<WearableDeviceType, DeviceProfile
     icon: "⌚",
     defaultHrvMetric: "rmssd",
     defaultScoreName: "Body Battery",
-    scorePlaceholder: "Body Battery % (напр. 78)",
+    scorePlaceholder: "Body Battery % (з додатка Garmin)",
     scoreUnit: "%",
   },
   other: {

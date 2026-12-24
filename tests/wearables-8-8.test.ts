@@ -1,5 +1,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
 import {
   RESTING_HR_PLAUSIBLE_RANGE,
   HRV_PLAUSIBLE_RANGE,
@@ -366,6 +368,33 @@ describe("8.8 Ручний ввід даних з носимих пристро�
       // Світлофор звернув увагу на фізіологічний стрес
       assert.equal(readinessWithHrvDrop.status, "yellow");
       assert.ok(readinessWithHrvDrop.flagCategories.includes("втома"));
+    });
+  });
+
+  describe("4. Захист від дефолту WHOOP, автозбереження сну та доступ до довідок батьків", () => {
+    it("PlayerWearablesSection не має дефолту whoop, не автокопіює parentSleepHours і не містить числових placeholder-ів", () => {
+      const src = fs.readFileSync(
+        path.resolve("src/components/wellness/PlayerWearablesSection.tsx"),
+        "utf8"
+      );
+      assert.match(src, /useState<WearableDeviceType \| null>\(null\)/);
+      assert.doesNotMatch(src, /useState<WearableDeviceType>\("whoop"\)/);
+      assert.doesNotMatch(src, /parentSleepHours && parentSleepHours > 0/);
+      assert.doesNotMatch(src, /напр\.\s*(48|72|85)/);
+      assert.match(src, /Не обрано/);
+    });
+
+    it("parent-portal-actions експортує getParentMedicalCertificateSignedUrlAction з allowCoach: false та перевіркою префіксу", () => {
+      const src = fs.readFileSync(
+        path.resolve("src/actions/parent-portal-actions.ts"),
+        "utf8"
+      );
+      assert.match(
+        src,
+        /export async function getParentMedicalCertificateSignedUrlAction/
+      );
+      assert.match(src, /allowCoach:\s*false/);
+      assert.match(src, /parent-certificates\/\$\{playerId\}\//);
     });
   });
 });

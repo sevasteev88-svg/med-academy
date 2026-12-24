@@ -39,6 +39,7 @@ import {
   type CoachParentAlertItem,
   type ParentMessageCategory,
   type ParentMessageRecord,
+  type ParentMedicalCertificateFile,
   type ParentPortalData,
   type ParentPortalTokenInfo,
   type ParentRehabExerciseItem,
@@ -181,14 +182,15 @@ export async function generateParentPortalLinkAction(input: {
 export async function getPlayerParentAccessStateAction(playerId: string): Promise<{
   tokens: ParentPortalTokenInfo[];
   messages: ParentMessageRecord[];
+  certificates: ParentMedicalCertificateFile[];
 }> {
   const auth = await assertTeamStaff();
-  if ("error" in auth) return { tokens: [], messages: [] };
+  if ("error" in auth) return { tokens: [], messages: [], certificates: [] };
 
   const access = await assertPlayerAccess(auth.user, playerId, {
     allowCoach: true,
   });
-  if ("error" in access) return { tokens: [], messages: [] };
+  if ("error" in access) return { tokens: [], messages: [], certificates: [] };
 
   const clubId = access.player.club_id || auth.user.clubId;
   const admin = createAdminClient();
@@ -204,21 +206,108 @@ export async function getPlayerParentAccessStateAction(playerId: string): Promis
     return {
       tokens: (tokensRes.data || []) as ParentPortalTokenInfo[],
       messages: [],
+      certificates: [],
     };
   }
 
-  const messagesRes = await admin
-    .from("parent_messages")
-    .select("id, player_id, category, message, is_read_by_staff, created_at")
-    .eq("player_id", playerId)
-    .eq("club_id", clubId)
-    .order("created_at", { ascending: false })
-    .limit(20);
+  const [messagesRes, storageRes] = await Promise.all([
+    admin
+      .from("parent_messages")
+      .select("id, player_id, category, message, is_read_by_staff, created_at")
+      .eq("player_id", playerId)
+      .eq("club_id", clubId)
+      .order("created_at", { ascending: false })
+      .limit(20),
+    admin.storage
+      .from("consent_scans")
+      .list(`parent-certificates/${playerId}`, {
+        limit: 50,
+        sortBy: { column: "created_at", order: "desc" },
+      }),
+  ]);
+
+  const messages = (messagesRes.data || []) as ParentMessageRecord[];
+  const certMessages = messages
+    .map((m) => {
+      const match = m.message.match(/Файл:\s*(.+?)\s*\((\d+)\s*КБ\)/);
+      if (!match) return null;
+      return {
+        origName: match[1].trim(),
+        kb: Number(match[2]),
+        createdMs: new Date(m.created_at).getTime(),
+      };
+    })
+    .filter(Boolean) as Array<{ origName: string; kb: number; createdMs: number }>;
+
+  const certificates: ParentMedicalCertificateFile[] = (storageRes.data || [])
+    .filter((f: any) => Boolean(f?.name) && !String(f.name).startsWith("."))
+    .map((f: any) => {
+      const sizeBytes =
+        typeof f.metadata?.size === "number" ? f.metadata.size : null;
+      const createdAt: string | null = f.created_at || f.updated_at || null;
+      const createdMs = createdAt ? new Date(createdAt).getTime() : 0;
+      const kb = sizeBytes != null ? Math.round(sizeBytes / 1024) : null;
+
+      const matchedMsg = certMessages.find((cm) => {
+        const closeInTime =
+          createdMs > 0 && Math.abs(cm.createdMs - createdMs) <= 60_000;
+        const sameSize = kb != null && cm.kb === kb;
+        return closeInTime || (sameSize && createdMs > 0 && Math.abs(cm.createdMs - createdMs) <= 300_000);
+      });
+
+      return {
+        name: f.name,
+        displayName:
+          matchedMsg?.origName || String(f.name).replace(/^\d+_/, ""),
+        path: `parent-certificates/${playerId}/${f.name}`,
+        sizeBytes,
+        createdAt,
+      };
+    });
 
   return {
     tokens: (tokensRes.data || []) as ParentPortalTokenInfo[],
-    messages: (messagesRes.data || []) as ParentMessageRecord[],
+    messages,
+    certificates,
   };
+}
+
+/**
+ * Генерує тимчасове підписане посилання (5 хв) для перегляду/завантаження довідки від батьків (лише лікар/адмін).
+ */
+export async function getParentMedicalCertificateSignedUrlAction(
+  playerId: string,
+  storagePath: string
+): Promise<{ url?: string; error?: string }> {
+  const auth = await assertTeamStaff();
+  if ("error" in auth) return { error: auth.error };
+
+  const access = await assertPlayerAccess(auth.user, playerId, {
+    allowCoach: false,
+  });
+  if ("error" in access) return { error: access.error };
+
+  const expectedPrefix = `parent-certificates/${playerId}/`;
+  if (
+    !storagePath ||
+    !storagePath.startsWith(expectedPrefix) ||
+    storagePath.includes("..")
+  ) {
+    return { error: "Некоректний шлях до файлу довідки." };
+  }
+
+  const admin = createAdminClient();
+  const { data, error } = await admin.storage
+    .from("consent_scans")
+    .createSignedUrl(storagePath, 300);
+
+  if (error || !data?.signedUrl) {
+    return {
+      error: error?.message || "Не вдалося отримати посилання на файл.",
+    };
+  }
+
+  return { url: data.signedUrl };
 }
 
 /**

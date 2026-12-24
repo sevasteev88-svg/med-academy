@@ -191,7 +191,7 @@ export default function RehabPortalClient({
 
   // Показники смарт-годинника
   const [hasWearableData, setHasWearableData] = useState<boolean>(false);
-  const [wearableDevice, setWearableDevice] = useState<"oura" | "apple_watch" | "whoop" | "garmin">("oura");
+  const [wearableDevice, setWearableDevice] = useState<"oura" | "apple_watch" | "whoop" | "garmin" | "">("");
   const [wearableRecovery, setWearableRecovery] = useState<number | "">("");
   const [wearableHrv, setWearableHrv] = useState<number | "">("");
   const [wearableRhr, setWearableRhr] = useState<number | "">("");
@@ -571,7 +571,7 @@ export default function RehabPortalClient({
         stress_level: stressLevel ?? todayWellness?.stress ?? 4,
         player_comment: playerComment.trim() || undefined,
         wearable_data:
-          hasWearableData && wearableRecovery !== ""
+          hasWearableData && wearableDevice !== "" && wearableRecovery !== ""
             ? {
                 device_type: wearableDevice,
                 recovery_score: Number(wearableRecovery),
@@ -1957,8 +1957,19 @@ export default function RehabPortalClient({
                 <div className="space-y-3 pt-2 border-t border-slate-800/80 animate-fadeIn">
                   <div>
                     <label className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block mb-1">
-                      Мій пристрій:
+                      Мій пристрій (оберіть):
                     </label>
+                    <button
+                      type="button"
+                      onClick={() => setWearableDevice("")}
+                      className={`w-full mb-1.5 py-1.5 px-2 rounded-xl text-center text-[10px] font-bold transition-all border ${
+                        wearableDevice === ""
+                          ? "bg-sky-500/20 text-sky-200 border-sky-400 shadow-sm"
+                          : "bg-slate-900/80 text-slate-400 border-slate-800 hover:border-slate-700"
+                      }`}
+                    >
+                      🚫 Не обрано (немає годинника)
+                    </button>
                     <div className="grid grid-cols-4 gap-1.5">
                       {[
                         { id: "oura", label: "Oura Ring", icon: "💍" },
@@ -1983,6 +1994,11 @@ export default function RehabPortalClient({
                     </div>
                   </div>
 
+                  {wearableDevice === "" ? (
+                    <div className="p-2.5 rounded-xl bg-slate-900/60 border border-slate-800 text-[11px] text-slate-400 text-center">
+                      Оберіть пристрій вище, щоб ввести показники.
+                    </div>
+                  ) : (
                   <div className="grid grid-cols-2 gap-2 text-xs">
                     <div className="p-2.5 rounded-xl bg-slate-900 border border-slate-800 space-y-1">
                       <div className="flex justify-between text-[11px]">
@@ -1995,7 +2011,7 @@ export default function RehabPortalClient({
                         type="number"
                         min="0"
                         max="100"
-                        placeholder="напр. 85"
+                        placeholder="0–100"
                         value={wearableRecovery}
                         onChange={(e) =>
                           setWearableRecovery(e.target.value === "" ? "" : Number(e.target.value))
@@ -2015,7 +2031,7 @@ export default function RehabPortalClient({
                         type="number"
                         min="10"
                         max="250"
-                        placeholder="напр. 65"
+                        placeholder="мс"
                         value={wearableHrv}
                         onChange={(e) =>
                           setWearableHrv(e.target.value === "" ? "" : Number(e.target.value))
@@ -2035,7 +2051,7 @@ export default function RehabPortalClient({
                         type="number"
                         min="30"
                         max="120"
-                        placeholder="напр. 52"
+                        placeholder="уд/хв"
                         value={wearableRhr}
                         onChange={(e) =>
                           setWearableRhr(e.target.value === "" ? "" : Number(e.target.value))
@@ -2056,7 +2072,7 @@ export default function RehabPortalClient({
                         step="0.1"
                         min="0"
                         max="16"
-                        placeholder="напр. 8.0"
+                        placeholder="год"
                         value={wearableSleepHours}
                         onChange={(e) =>
                           setWearableSleepHours(e.target.value === "" ? "" : Number(e.target.value))
@@ -2065,6 +2081,7 @@ export default function RehabPortalClient({
                       />
                     </div>
                   </div>
+                  )}
                 </div>
               )}
             </div>

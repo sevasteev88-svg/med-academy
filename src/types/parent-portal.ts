@@ -64,6 +64,14 @@ export interface ParentMessageRecord {
   created_at: string;
 }
 
+export interface ParentMedicalCertificateFile {
+  name: string;
+  displayName: string;
+  path: string;
+  sizeBytes: number | null;
+  createdAt: string | null;
+}
+
 export const COACH_MASKED_MEDICAL_ALERT_TEXT =
   "Батьки повідомили про нездужання / домашню травму — очікує огляду лікаря";
 

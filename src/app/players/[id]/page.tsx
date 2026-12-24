@@ -1,4 +1,5 @@
 import { createClient } from "@/utils/supabase/server";
+import { createAdminClient } from "@/utils/supabase/admin";
 import { notFound } from "next/navigation";
 import Link from "next/link";
 import Card from "@/components/ui/Card";
@@ -76,7 +77,6 @@ export default async function PlayerDetailPage({ params, searchParams }: { param
     lsiLogsRes,
     planLogsRes,
     workloadRes,
-    wellnessRes,
     treatmentLogsRes,
     anamnesisLogsRes,
   ] = await Promise.all([
@@ -122,12 +122,6 @@ export default async function PlayerDetailPage({ params, searchParams }: { param
       .eq("player_id", id)
       .order("date", { ascending: false })
       .limit(100),
-    supabase
-      .from("wellness_surveys")
-      .select("date, total_score")
-      .eq("player_id", id)
-      .order("date", { ascending: false })
-      .limit(50),
     supabase
       .from("medical_treatments")
       .select("*")
@@ -185,8 +179,8 @@ export default async function PlayerDetailPage({ params, searchParams }: { param
   }).catch(() => {});
 
   const scopedClubId = currentUser?.clubId || player.club_id;
+  const adminSupabase = createAdminClient();
   const needWorkloadFallback = (workloadRes?.data || []).length === 0;
-  const needWellnessFallback = (wellnessRes?.data || []).length === 0;
 
   let wearableLogsQuery = supabase
     .from("injury_logs")
@@ -202,7 +196,9 @@ export default async function PlayerDetailPage({ params, searchParams }: { param
     photoMap,
     wearableLogsRes,
     workloadLogsRes,
-    wellnessLogsRes,
+    wellnessEntriesAdminRes,
+    wellnessSurveysAdminRes,
+    clubSettingsRes,
     portalToken,
     activeDocuments,
     consentSummary,
@@ -225,18 +221,25 @@ export default async function PlayerDetailPage({ params, searchParams }: { param
           return q;
         })()
       : Promise.resolve({ data: [] as any[] }),
-    needWellnessFallback
-      ? (() => {
-          let q = supabase
-            .from("injury_logs")
-            .select("date, note")
-            .like("note", `[WELLNESS%"player_id":"${id}"%`)
-            .order("date", { ascending: false })
-            .limit(100);
-          if (scopedClubId) q = q.eq("club_id", scopedClubId);
-          return q;
-        })()
-      : Promise.resolve({ data: [] as any[] }),
+    adminSupabase
+      .from("wellness_entries")
+      .select("date, sleep_quality, fatigue, soreness, stress")
+      .eq("player_id", id)
+      .order("date", { ascending: false })
+      .limit(60),
+    adminSupabase
+      .from("wellness_surveys")
+      .select("date, total_score")
+      .eq("player_id", id)
+      .order("date", { ascending: false })
+      .limit(60),
+    scopedClubId
+      ? adminSupabase
+          .from("clubs")
+          .select("settings")
+          .eq("id", scopedClubId)
+          .maybeSingle()
+      : Promise.resolve({ data: null }),
     getOrGeneratePlayerPortalToken(id),
     activeDocumentsPromise,
     activeDocumentsPromise.then((docs) =>
@@ -454,24 +457,50 @@ export default async function PlayerDetailPage({ params, searchParams }: { param
     playerAcwr = calc.acwr;
   }
 
-  // 3. Велнес: кількість днів моніторингу (потрібно >=7 днів)
-  let playerWellnessList: { date: string; total_score: number }[] = (wellnessRes?.data as any) || [];
-  if (playerWellnessList.length === 0 && wellnessLogsRes?.data) {
-    playerWellnessList = wellnessLogsRes.data
-      .map((l) => {
-        try {
-          const raw = l.note.replace("[WELLNESS_ENTRY] ", "").replace("[WELLNESS] ", "");
-          const parsed = JSON.parse(raw);
-          return parsed.player_id === id ? { date: parsed.date, total_score: parsed.total_score || parsed.score } : null;
-        } catch {
-          return null;
-        }
-      })
-      .filter(Boolean) as any[];
+  // 3. Велнес: кількість днів моніторингу (об'єднуємо wellness_entries, wellness_surveys та settings.wellness_entries_store)
+  const mergedWellnessByDate = new Map<string, number>();
+
+  const clubSettingsObj = ((clubSettingsRes?.data as any)?.settings || {}) as Record<string, any>;
+  const storeEntries = Object.values(
+    (clubSettingsObj.wellness_entries_store || {}) as Record<string, any>
+  );
+  for (const e of storeEntries) {
+    if (!e || e.player_id !== id || !e.date) continue;
+    const score =
+      Number(e.sleep_quality || 0) +
+      Number(e.fatigue || 0) +
+      Number(e.soreness || 0) +
+      Number(e.stress || 0);
+    if (score > 0) mergedWellnessByDate.set(e.date, score);
   }
 
-  const distinctWellnessDays = new Set(playerWellnessList.map((w) => w.date)).size;
-  const latestWellnessScore = playerWellnessList[0]?.total_score ?? null;
+  for (const e of (wellnessEntriesAdminRes?.data || []) as any[]) {
+    if (!e?.date) continue;
+    const score =
+      Number(e.sleep_quality || 0) +
+      Number(e.fatigue || 0) +
+      Number(e.soreness || 0) +
+      Number(e.stress || 0);
+    if (score > 0) mergedWellnessByDate.set(e.date, score);
+  }
+
+  for (const s of (wellnessSurveysAdminRes?.data || []) as any[]) {
+    if (!s?.date) continue;
+    if (s.total_score != null) {
+      mergedWellnessByDate.set(s.date, Number(s.total_score));
+    } else if (!mergedWellnessByDate.has(s.date)) {
+      mergedWellnessByDate.set(s.date, 0);
+    }
+  }
+
+  const sortedWellnessDates = Array.from(mergedWellnessByDate.keys()).sort((a, b) =>
+    b.localeCompare(a)
+  );
+  const distinctWellnessDays = sortedWellnessDates.length;
+  const latestWellnessScore =
+    sortedWellnessDates.length > 0
+      ? (mergedWellnessByDate.get(sortedWellnessDates[0]) ?? null)
+      : null;
 
   const initials = `${player.last_name?.[0] ?? ""}${player.first_name?.[0] ?? ""}`;
 
@@ -1077,12 +1106,13 @@ export default async function PlayerDetailPage({ params, searchParams }: { param
                 }
               />
 
-              {/* Сімейний кабінет для батьків (персональне посилання + повідомлення) */}
+              {/* Сімейний кабінет для батьків (персональне посилання + повідомлення + довідки) */}
               <PlayerParentAccessCard
                 playerId={id}
                 playerName={`${player.last_name} ${player.first_name}`}
                 initialTokens={parentAccessState.tokens}
                 initialMessages={parentAccessState.messages}
+                initialCertificates={parentAccessState.certificates}
               />
 
               {/* Згоди законних представників (батьків) та гравця */}
