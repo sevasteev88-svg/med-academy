@@ -53,6 +53,26 @@ import type {
   RsvpStatus,
   TrainingRsvpRecord,
 } from "@/types/training-rsvp";
+import {
+  loadPlayerActivityStatisticsServer,
+  loadPlayerGrowthStatisticsServer,
+  loadPlayerHabitBadgesServer,
+  loadPlayerHealthStatisticsServer,
+  loadPlayerWearableStatisticsServer,
+  loadPlayerWellnessStatisticsServer,
+} from "@/lib/portal-statistics-server";
+import type {
+  PortalStatsPeriod,
+  PortalWellnessStatistics,
+} from "@/lib/portal-statistics";
+import type { PortalActivityStatistics } from "@/lib/portal-activity-statistics";
+
+function calcPlayerAgeYears(dob: string | null | undefined): number {
+  if (!dob) return 15;
+  const d = new Date(dob);
+  if (Number.isNaN(d.getTime())) return 15;
+  return Math.floor((Date.now() - d.getTime()) / (365.25 * 86400000));
+}
 
 /**
  * Отримує або ініціалізує portal_token для гравця (викликається сервером або лікарем).
@@ -454,7 +474,7 @@ export async function getAuthorizedPlayerCabinetData() {
   // 1. Отримуємо дані гравця
   const { data: player, error: playerErr } = await supabase
     .from("players")
-    .select("id, club_id, team_id, first_name, last_name, position, teams(name)")
+    .select("id, club_id, team_id, first_name, last_name, date_of_birth, position, teams(name)")
     .eq("id", playerId)
     .single();
 
@@ -794,6 +814,50 @@ export async function getAuthorizedPlayerCabinetData() {
     }
   } catch {}
 
+  const playerAgeYears = calcPlayerAgeYears((player as any).date_of_birth);
+  const [wellnessStats, activityStats, growthStats, healthStats, wearableStats] =
+    isSubscriptionActive
+      ? await Promise.all([
+          loadPlayerWellnessStatisticsServer({
+            clubId: playerClubId,
+            playerId: player.id,
+            today: todayClubDate,
+            playerAge: playerAgeYears,
+            period: "7d",
+            audience: "player",
+          }),
+          loadPlayerActivityStatisticsServer({
+            clubId: playerClubId,
+            playerId: player.id,
+            today: todayClubDate,
+            period: "7d",
+          }),
+          loadPlayerGrowthStatisticsServer({
+            playerId: player.id,
+            audience: "player",
+          }),
+          loadPlayerHealthStatisticsServer({
+            playerId: player.id,
+            today: todayClubDate,
+          }),
+          loadPlayerWearableStatisticsServer({
+            playerId: player.id,
+            today: todayClubDate,
+          }),
+        ])
+      : [null, null, null, null, null];
+
+  const habitBadges =
+    isSubscriptionActive && healthStats
+      ? await loadPlayerHabitBadgesServer({
+          clubId: playerClubId,
+          playerId: player.id,
+          today: todayClubDate,
+          playerAge: playerAgeYears,
+          healthStats,
+        })
+      : null;
+
   return {
     success: true,
     mustChangePin: session.mustChangePin,
@@ -812,6 +876,12 @@ export async function getAuthorizedPlayerCabinetData() {
       pastCheckins,
       prescribedSupplements,
       weeklySummary,
+      wellnessStats,
+      activityStats,
+      growthStats,
+      healthStats,
+      wearableStats,
+      habitBadges,
       todaySession,
       todayWellness,
       nextTrainingTarget: rsvpContext.target,
@@ -1432,4 +1502,74 @@ export async function submitPlayerTrainingRsvpAction(input: {
     success: true,
     rsvp: res.rsvp,
   };
+}
+
+/**
+ * Завантаження персональної статистики самопочуття та сну для кабінету гравця за обраний період.
+ */
+export async function getPlayerPortalStatisticsAction(
+  period: PortalStatsPeriod
+): Promise<{
+  stats?: PortalWellnessStatistics;
+  activityStats?: PortalActivityStatistics;
+  error?: string;
+}> {
+  const session = await getPlayerSession();
+  if (!session) {
+    return { error: "Не авторизовано. Увійдіть у кабінет гравця." };
+  }
+
+  const supabase = createAdminClient();
+  const [playerRes, subRes] = await Promise.all([
+    supabase
+      .from("players")
+      .select("id, club_id, date_of_birth")
+      .eq("id", session.playerId)
+      .maybeSingle(),
+    supabase
+      .from("player_subscriptions")
+      .select("status, current_period_end, grace_period_ends_at")
+      .eq("player_id", session.playerId)
+      .maybeSingle(),
+  ]);
+
+  if (!playerRes.data) {
+    return { error: "Профіль гравця не знайдено." };
+  }
+
+  const isSubActive = subRes.data
+    ? isSubscriptionAccessGranted({
+        status: subRes.data.status as any,
+        currentPeriodEnd: subRes.data.current_period_end,
+        gracePeriodEndsAt: subRes.data.grace_period_ends_at,
+      })
+    : false;
+
+  if (!isSubActive) {
+    return { error: "Для перегляду статистики потрібна активна підписка." };
+  }
+
+  const clubId = (playerRes.data as any).club_id || DEFAULT_CLUB_ID;
+  const timezone = await getClubTimezone(clubId);
+  const today = getClubDate(timezone);
+  const playerAge = calcPlayerAgeYears((playerRes.data as any).date_of_birth);
+
+  const [stats, activityStats] = await Promise.all([
+    loadPlayerWellnessStatisticsServer({
+      clubId,
+      playerId: session.playerId,
+      today,
+      playerAge,
+      period,
+      audience: "player",
+    }),
+    loadPlayerActivityStatisticsServer({
+      clubId,
+      playerId: session.playerId,
+      today,
+      period,
+    }),
+  ]);
+
+  return { stats, activityStats };
 }

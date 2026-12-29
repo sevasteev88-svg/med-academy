@@ -65,6 +65,18 @@ import type {
   RsvpAbsenceReasonId,
   TrainingRsvpRecord,
 } from "@/types/training-rsvp";
+import {
+  loadPlayerActivityStatisticsServer,
+  loadPlayerGrowthStatisticsServer,
+  loadPlayerHealthStatisticsServer,
+  loadPlayerWellnessStatisticsServer,
+} from "@/lib/portal-statistics-server";
+import type {
+  PortalStatsPeriod,
+  PortalWellnessStatistics,
+} from "@/lib/portal-statistics";
+import type { PortalActivityStatistics } from "@/lib/portal-activity-statistics";
+import { buildParentWeeklyDigest } from "@/lib/portal-insights-statistics";
 
 function hashToken(raw: string): string {
   return crypto.createHash("sha256").update(raw.trim()).digest("hex");
@@ -798,6 +810,39 @@ export async function getParentPortalDataAction(
       })
     : false;
 
+  const [wellnessStats, activityStats, growthStats, healthStats] =
+    await Promise.all([
+      loadPlayerWellnessStatisticsServer({
+        clubId: tokenRow.club_id,
+        playerId: tokenRow.player_id,
+        today,
+        playerAge: age,
+        period: "30d",
+        audience: "parent",
+      }),
+      loadPlayerActivityStatisticsServer({
+        clubId: tokenRow.club_id,
+        playerId: tokenRow.player_id,
+        today,
+        period: "30d",
+      }),
+      loadPlayerGrowthStatisticsServer({
+        playerId: tokenRow.player_id,
+        audience: "parent",
+      }),
+      loadPlayerHealthStatisticsServer({
+        playerId: tokenRow.player_id,
+        today,
+      }),
+    ]);
+
+  const weeklyDigest = buildParentWeeklyDigest({
+    wellnessStats,
+    activityStats,
+    healthStats,
+    today,
+  });
+
   const clubSettings = ((clubRes.data as any)?.settings || {}) as Record<string, any>;
   const parentChatIds = new Set<string>();
   const storedParentBindings = clubSettings.parent_telegram_bindings?.[player.id];
@@ -873,6 +918,11 @@ export async function getParentPortalDataAction(
       messages: (messagesRes.data || []) as ParentMessageRecord[],
       wellnessToday,
       wellnessHistory,
+      wellnessStats,
+      activityStats,
+      growthStats,
+      healthStats,
+      weeklyDigest,
       schedule: {
         upcomingSessions,
         todayAttendanceStatus,
@@ -2156,4 +2206,87 @@ export async function createParentTelegramConnectLinkAction(rawToken: string): P
     deepLink: buildParentTelegramDeepLink(rawTgToken, botUsername),
     botUsername,
   };
+}
+
+/**
+ * Завантаження статистики самопочуття та режиму сну для Сімейного кабінету за обраний період.
+ * Дотримується правила приватності 14+ (без шкали стресу та особистих нотаток дитини).
+ */
+export async function getParentPortalStatisticsAction(
+  rawToken: string,
+  period: PortalStatsPeriod
+): Promise<{
+  stats?: PortalWellnessStatistics;
+  activityStats?: PortalActivityStatistics;
+  error?: string;
+}> {
+  if (!rawToken || rawToken.trim().length < 16) {
+    return { error: "Недійсне посилання сімейного доступу." };
+  }
+
+  const admin = createAdminClient();
+  const tokenHash = hashToken(rawToken);
+
+  const { data: tokenRow } = await admin
+    .from("parent_portal_tokens")
+    .select("club_id, player_id, is_active")
+    .eq("token_hash", tokenHash)
+    .maybeSingle();
+
+  if (!tokenRow || !tokenRow.is_active) {
+    return { error: "Посилання сімейного доступу недійсне або відкликане." };
+  }
+
+  const [playerRes, subRes] = await Promise.all([
+    admin
+      .from("players")
+      .select("id, club_id, date_of_birth")
+      .eq("id", tokenRow.player_id)
+      .maybeSingle(),
+    admin
+      .from("player_subscriptions")
+      .select("status, current_period_end, grace_period_ends_at")
+      .eq("player_id", tokenRow.player_id)
+      .maybeSingle(),
+  ]);
+
+  if (!playerRes.data) {
+    return { error: "Профіль гравця не знайдено." };
+  }
+
+  const isSubActive = subRes.data
+    ? isSubscriptionAccessGranted({
+        status: subRes.data.status as SubscriptionStatus,
+        currentPeriodEnd: subRes.data.current_period_end,
+        gracePeriodEndsAt: subRes.data.grace_period_ends_at,
+      })
+    : false;
+
+  if (!isSubActive) {
+    return { error: "Для перегляду статистики потрібна активна підписка." };
+  }
+
+  const clubId = (playerRes.data as any).club_id || tokenRow.club_id || DEFAULT_CLUB_ID;
+  const timezone = await getClubTimezone(clubId);
+  const today = getClubDate(timezone);
+  const playerAge = calcAgeYears((playerRes.data as any).date_of_birth);
+
+  const [stats, activityStats] = await Promise.all([
+    loadPlayerWellnessStatisticsServer({
+      clubId,
+      playerId: tokenRow.player_id,
+      today,
+      playerAge,
+      period,
+      audience: "parent",
+    }),
+    loadPlayerActivityStatisticsServer({
+      clubId,
+      playerId: tokenRow.player_id,
+      today,
+      period,
+    }),
+  ]);
+
+  return { stats, activityStats };
 }

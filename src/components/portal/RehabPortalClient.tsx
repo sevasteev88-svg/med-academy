@@ -5,6 +5,7 @@ import {
   authenticatePlayerWithTokenAction,
   changePlayerPinAction,
   createPlayerSelfTelegramConnectLinkAction,
+  getPlayerPortalStatisticsAction,
   submitPlayerTrainingRsvpAction,
   submitRehabCheckinAction,
   playerLogoutAction,
@@ -29,6 +30,7 @@ import PlayerWellnessQuiz from "@/components/wellness/PlayerWellnessQuiz";
 import SubscriptionPaywall from "@/components/portal/SubscriptionPaywall";
 import PlayerPostSessionCard from "@/components/portal/PlayerPostSessionCard";
 import TrainingRsvpCard from "@/components/shared/TrainingRsvpCard";
+import WellnessStatisticsPanel from "@/components/shared/WellnessStatisticsPanel";
 
 interface Props {
   initialSessionData?: any;
@@ -1123,7 +1125,7 @@ export default function RehabPortalClient({
                   : "text-slate-400 hover:text-white"
               }`}
             >
-              <span>📊</span> Мій тиждень
+              <span>📊</span> Моя статистика
             </button>
           </div>
         ) : (
@@ -1148,7 +1150,7 @@ export default function RehabPortalClient({
                   : "text-slate-400 hover:text-white"
               }`}
             >
-              <span>📊</span> Мій тиждень
+              <span>📊</span> Моя статистика
             </button>
           </div>
         )}
@@ -2255,87 +2257,53 @@ export default function RehabPortalClient({
               </div>
             )}
 
-            {/* 8.5 Власний графік відповідей за тиждень */}
-            <div className="p-4 rounded-2xl bg-slate-950/70 border border-sky-500/20 space-y-3">
-              <div className="flex items-center justify-between">
-                <h4 className="text-xs font-bold text-white flex items-center gap-1.5">
-                  <span>📊</span> Мій тиждень: динаміка відповідей
-                </h4>
-                <span className="text-[10px] text-slate-400 font-mono">Шкала 1–5</span>
+            {/* 8.5 Детальна статистика сну та самопочуття з вибором періоду */}
+            {authenticatedPlayer?.wellnessStats ? (
+              <WellnessStatisticsPanel
+                audience="player"
+                initialStats={authenticatedPlayer.wellnessStats}
+                initialActivityStats={authenticatedPlayer.activityStats ?? null}
+                growthStats={authenticatedPlayer.growthStats ?? null}
+                healthStats={authenticatedPlayer.healthStats ?? null}
+                habitBadges={authenticatedPlayer.habitBadges ?? null}
+                wearableStats={authenticatedPlayer.wearableStats ?? null}
+                onLoadPeriod={(period) => getPlayerPortalStatisticsAction(period)}
+              />
+            ) : (
+              <div className="p-4 rounded-2xl bg-slate-950/70 border border-sky-500/20 text-xs text-slate-400 text-center">
+                Немає даних для відображення статистики.
               </div>
+            )}
 
-              {(!weeklySummary?.entries || weeklySummary.entries.length === 0) && pastCheckins.length === 0 ? (
-                <p className="text-xs text-slate-500 text-center py-6">
-                  Ще немає збереженої історії відповідей. Відправляй щоденне самопочуття, щоб бачити свій тижневий графік!
-                </p>
-              ) : (
-                <div className="space-y-4 pt-1">
-                  {/* Простий наочний стовпчастий графік за останні дні */}
-                  <div className="flex items-end justify-between gap-1.5 h-36 px-2 pb-2 border-b border-white/10">
-                    {((weeklySummary?.entries && weeklySummary.entries.length > 0)
-                      ? weeklySummary.entries
-                      : pastCheckins.slice(-7)
-                    ).map((c: any, i: number) => {
-                      const sleep = Number(c.sleep_quality || 4);
-                      const fatigue = Number(c.fatigue || (c.freshness_level ?? 4));
-                      const soreness = Number(c.soreness || (c.muscle_soreness ?? 4));
-                      const avg = Number(((sleep + fatigue + soreness) / 3).toFixed(1));
-                      const heightPct = Math.max(20, (avg / 5) * 100);
-                      const isGood = avg >= 4;
-                      const isWarn = avg >= 3;
-
-                      return (
-                        <div key={i} className="flex-1 flex flex-col items-center gap-1">
-                          <span className="text-[9px] font-mono font-bold text-slate-300">
-                            {avg}
-                          </span>
-                          <div
-                            style={{ height: `${heightPct}%` }}
-                            className={`w-full rounded-t-lg transition-all ${
-                              isGood
-                                ? "bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.3)]"
-                                : isWarn
-                                ? "bg-amber-400"
-                                : "bg-rose-500"
-                            }`}
-                          />
-                          <span className="text-[9px] font-mono text-slate-500 truncate max-w-[32px]">
-                            {c.date?.slice(5)}
-                          </span>
-                        </div>
-                      );
-                    })}
-                  </div>
-
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px]">
-                    <div className="p-2 rounded-xl bg-slate-900 border border-slate-800 text-center">
-                      <span className="text-slate-400 block text-[10px]">😴 Сон</span>
-                      <span className="text-white font-bold font-mono">
-                        {weeklySummary?.todayEntry?.sleep_quality || "—"} / 5
-                      </span>
-                    </div>
-                    <div className="p-2 rounded-xl bg-slate-900 border border-slate-800 text-center">
-                      <span className="text-slate-400 block text-[10px]">⚡ Свіжість</span>
-                      <span className="text-white font-bold font-mono">
-                        {weeklySummary?.todayEntry?.fatigue || "—"} / 5
-                      </span>
-                    </div>
-                    <div className="p-2 rounded-xl bg-slate-900 border border-slate-800 text-center">
-                      <span className="text-slate-400 block text-[10px]">🦵 М&apos;язи</span>
-                      <span className="text-white font-bold font-mono">
-                        {weeklySummary?.todayEntry?.soreness || "—"} / 5
-                      </span>
-                    </div>
-                    <div className="p-2 rounded-xl bg-slate-900 border border-slate-800 text-center">
-                      <span className="text-slate-400 block text-[10px]">🧘 Спокій</span>
-                      <span className="text-white font-bold font-mono">
-                        {weeklySummary?.todayEntry?.stress || "—"} / 5
-                      </span>
-                    </div>
-                  </div>
+            {/* Сьогоднішні оцінки */}
+            {weeklySummary?.todayEntry && (
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px]">
+                <div className="p-2 rounded-xl bg-slate-900 border border-slate-800 text-center">
+                  <span className="text-slate-400 block text-[10px]">😴 Сон</span>
+                  <span className="text-white font-bold font-mono">
+                    {weeklySummary.todayEntry.sleep_quality || "—"} / 5
+                  </span>
                 </div>
-              )}
-            </div>
+                <div className="p-2 rounded-xl bg-slate-900 border border-slate-800 text-center">
+                  <span className="text-slate-400 block text-[10px]">⚡ Свіжість</span>
+                  <span className="text-white font-bold font-mono">
+                    {weeklySummary.todayEntry.fatigue || "—"} / 5
+                  </span>
+                </div>
+                <div className="p-2 rounded-xl bg-slate-900 border border-slate-800 text-center">
+                  <span className="text-slate-400 block text-[10px]">🦵 М&apos;язи</span>
+                  <span className="text-white font-bold font-mono">
+                    {weeklySummary.todayEntry.soreness || "—"} / 5
+                  </span>
+                </div>
+                <div className="p-2 rounded-xl bg-slate-900 border border-slate-800 text-center">
+                  <span className="text-slate-400 block text-[10px]">🧘 Спокій</span>
+                  <span className="text-white font-bold font-mono">
+                    {weeklySummary.todayEntry.stress || "—"} / 5
+                  </span>
+                </div>
+              </div>
+            )}
 
             {/* Мотиваційний блок */}
             <div className="p-3.5 rounded-2xl bg-slate-950/60 border border-sky-500/20 text-xs text-slate-300 leading-relaxed flex items-center gap-3">

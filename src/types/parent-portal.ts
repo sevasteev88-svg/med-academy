@@ -6,6 +6,11 @@ import type {
 import type { AvailabilityStatus } from "@/lib/availability-rules";
 import type { GrowthPhase } from "@/lib/phv-calculator";
 import type { SubscriptionStatus } from "./billing";
+import type { PortalWellnessStatistics } from "@/lib/portal-statistics";
+import type { PortalActivityStatistics } from "@/lib/portal-activity-statistics";
+import type { PortalGrowthStatistics } from "@/lib/portal-growth-statistics";
+import type { PortalHealthStatistics } from "@/lib/portal-health-statistics";
+import type { ParentWeeklyDigest } from "@/lib/portal-insights-statistics";
 
 export type ParentMessageCategory =
   | "illness"
@@ -206,6 +211,11 @@ export interface ParentPortalData {
     totalScore: number;
     readinessStatus: string;
   }>;
+  wellnessStats: PortalWellnessStatistics;
+  activityStats: PortalActivityStatistics;
+  growthStats: PortalGrowthStatistics;
+  healthStats: PortalHealthStatistics;
+  weeklyDigest: ParentWeeklyDigest;
   schedule: {
     upcomingSessions: Array<{
       id: string;

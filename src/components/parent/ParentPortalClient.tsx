@@ -9,6 +9,7 @@ import {
 } from "@/lib/consent-constants";
 import {
   createParentTelegramConnectLinkAction,
+  getParentPortalStatisticsAction,
   submitParentAttendanceAction,
   submitParentConsentsAction,
   submitParentContactProfileAction,
@@ -31,6 +32,7 @@ import ParentWellnessQuiz from "./ParentWellnessQuiz";
 import SubscriptionPaywall from "@/components/portal/SubscriptionPaywall";
 import PwaInstallPromptModal from "@/components/portal/PwaInstallPromptModal";
 import TrainingRsvpCard from "@/components/shared/TrainingRsvpCard";
+import WellnessStatisticsPanel from "@/components/shared/WellnessStatisticsPanel";
 import { formatRsvpDateUk } from "@/types/training-rsvp";
 
 type Props = {
@@ -41,7 +43,7 @@ type Props = {
 export default function ParentPortalClient({ rawToken, initialData }: Props) {
   const [data, setData] = useState<ParentPortalData>(initialData);
   const [activeTab, setActiveTab] = useState<
-    "status" | "schedule" | "message" | "consents"
+    "status" | "stats" | "schedule" | "message" | "consents"
   >("status");
   const [showOnboarding, setShowOnboarding] = useState<boolean>(
     initialData.needsOnboardingConsents && initialData.consents.missingScopes.length > 0
@@ -1024,8 +1026,8 @@ export default function ParentPortalClient({ rawToken, initialData }: Props) {
           </section>
         )}
 
-        {/* НАВІГАЦІЯ ВКЛАДОК (4 компактні вкладки) */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 p-1 rounded-xl bg-slate-900 border border-slate-800 print:hidden">
+        {/* НАВІГАЦІЯ ВКЛАДОК (5 компактних вкладок) */}
+        <div className="grid grid-cols-2 sm:grid-cols-5 gap-1.5 p-1 rounded-xl bg-slate-900 border border-slate-800 print:hidden">
           <button
             type="button"
             onClick={() => setActiveTab("status")}
@@ -1036,6 +1038,17 @@ export default function ParentPortalClient({ rawToken, initialData }: Props) {
             }`}
           >
             📌 Стан і допуск
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab("stats")}
+            className={`py-2 px-2 rounded-lg text-[11px] sm:text-xs font-bold transition cursor-pointer ${
+              activeTab === "stats"
+                ? "bg-sky-600/30 text-white border border-sky-500/40"
+                : "text-slate-400 hover:text-white"
+            }`}
+          >
+            📊 Статистика
           </button>
           <button
             type="button"
@@ -1062,7 +1075,7 @@ export default function ParentPortalClient({ rawToken, initialData }: Props) {
           <button
             type="button"
             onClick={() => setActiveTab("consents")}
-            className={`py-2 px-2 rounded-lg text-[11px] sm:text-xs font-bold transition cursor-pointer flex items-center justify-center gap-1 ${
+            className={`col-span-2 sm:col-span-1 py-2 px-2 rounded-lg text-[11px] sm:text-xs font-bold transition cursor-pointer flex items-center justify-center gap-1 ${
               activeTab === "consents"
                 ? "bg-sky-600/30 text-white border border-sky-500/40"
                 : "text-slate-400 hover:text-white"
@@ -1726,57 +1739,53 @@ export default function ParentPortalClient({ rawToken, initialData }: Props) {
               )}
             </section>
 
-            {/* Історія самопочуття за останні 14 днів */}
+            {/* Коротке зведення статистики з переходом у вкладку «Статистика» */}
             <section className="rounded-2xl bg-slate-900 border border-slate-800 p-5 space-y-3 print:hidden">
-              <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center justify-between gap-2 flex-wrap">
                 <h2 className="text-sm font-black text-white flex items-center gap-1.5">
-                  <span>📊</span> Історія самопочуття (останні 14 днів)
+                  <span>📊</span> Режим та самопочуття (30 днів)
                 </h2>
-                <span className="text-[11px] text-slate-400">
-                  Записів: {data.wellnessHistory.length}
-                </span>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab("stats")}
+                  className="text-xs text-sky-400 hover:underline font-bold cursor-pointer"
+                >
+                  Детальна статистика →
+                </button>
               </div>
 
-              {data.wellnessHistory.length === 0 ? (
-                <p className="text-xs text-slate-500">
-                  Поки що немає заповнених анкет за останні 14 днів.
-                </p>
-              ) : (
-                <div className="space-y-2">
-                  <div className="flex items-end gap-1.5 h-20 pt-2 px-1">
-                    {data.wellnessHistory.map((item) => {
-                      const pct = Math.max(20, Math.min(100, Math.round((item.totalScore / 20) * 100)));
-                      const barColor =
-                        item.readinessStatus === "optimal"
-                          ? "bg-emerald-500"
-                          : item.readinessStatus === "warning"
-                          ? "bg-amber-400"
-                          : "bg-rose-500";
-                      return (
-                        <div
-                          key={item.date}
-                          className="flex-1 flex flex-col items-center gap-1 group"
-                          title={`${item.date}: Сон ${item.sleepQuality}/5, Бадьорість ${item.fatigue}/5, М'язи ${item.soreness}/5`}
-                        >
-                          <div className="w-full bg-slate-950 rounded-t-md h-14 flex items-end overflow-hidden border border-slate-800/70">
-                            <div
-                              style={{ height: `${pct}%` }}
-                              className={`w-full ${barColor} transition-all`}
-                            />
-                          </div>
-                          <span className="text-[9px] font-mono text-slate-500">
-                            {item.date.slice(8, 10)}
-                          </span>
-                        </div>
-                      );
-                    })}
+              <div className="grid grid-cols-3 gap-2 text-xs">
+                <div className="p-2.5 rounded-xl bg-slate-950 border border-slate-800">
+                  <div className="text-[10px] text-slate-500 uppercase font-bold">
+                    Заповнено
                   </div>
-                  <div className="flex items-center justify-between text-[10px] text-slate-400 pt-1 border-t border-slate-800/80">
-                    <span>🟢 Оптимально · 🟡 Увага · 🔴 Ризик</span>
-                    <span>Останній сон: {data.wellnessHistory[data.wellnessHistory.length - 1]?.sleepQuality}/5</span>
+                  <div className="text-white font-bold mt-0.5">
+                    {data.wellnessStats.filledDays > 0
+                      ? `${data.wellnessStats.filledDays}/${data.wellnessStats.totalDaysInPeriod} дн.`
+                      : "Немає даних"}
                   </div>
                 </div>
-              )}
+                <div className="p-2.5 rounded-xl bg-slate-950 border border-slate-800">
+                  <div className="text-[10px] text-slate-500 uppercase font-bold">
+                    Середній сон
+                  </div>
+                  <div className="text-white font-bold mt-0.5">
+                    {data.wellnessStats.averages.sleepHours !== null
+                      ? `${data.wellnessStats.averages.sleepHours} год`
+                      : "Немає даних"}
+                  </div>
+                </div>
+                <div className="p-2.5 rounded-xl bg-slate-950 border border-slate-800">
+                  <div className="text-[10px] text-slate-500 uppercase font-bold">
+                    Самопочуття
+                  </div>
+                  <div className="text-white font-bold mt-0.5">
+                    {data.wellnessStats.averages.avgScore !== null
+                      ? `${data.wellnessStats.averages.avgScore} / 5`
+                      : "Немає даних"}
+                  </div>
+                </div>
+              </div>
             </section>
 
             {/* Екстрені контакти сім'ї та довірених осіб */}
@@ -1942,7 +1951,22 @@ export default function ParentPortalClient({ rawToken, initialData }: Props) {
           </div>
         )}
 
-        {/* ВКЛАДКА 2: ГРАФІК І ПОБУТ */}
+        {/* ВКЛАДКА 2: СТАТИСТИКА (РЕЖИМ ТА САМОПОЧУТТЯ) */}
+        {activeTab === "stats" && (
+          <WellnessStatisticsPanel
+            audience="parent"
+            initialStats={data.wellnessStats}
+            initialActivityStats={data.activityStats}
+            growthStats={data.growthStats}
+            healthStats={data.healthStats}
+            weeklyDigest={data.weeklyDigest}
+            onLoadPeriod={(period) =>
+              getParentPortalStatisticsAction(rawToken, period)
+            }
+          />
+        )}
+
+        {/* ВКЛАДКА 3: ГРАФІК І ПОБУТ */}
         {activeTab === "schedule" && (
           <div className="space-y-4">
             {/* Відмітка присутності на найближчому тренуванні */}
