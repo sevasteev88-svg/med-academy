@@ -11,6 +11,7 @@ import {
   type ResolvedParentContact,
   type TelegramInlineKeyboardMarkup,
 } from "@/lib/medical-parent-contact";
+import type { MedicalAlertQuickAction } from "@/lib/injury-prefill";
 
 export interface DoctorContactInfo {
   name: string | null;
@@ -153,6 +154,7 @@ export async function sendClubMedicalChatAlert(params: {
   clubId?: string | null;
   htmlText: string;
   playerId?: string;
+  quickActions?: MedicalAlertQuickAction[];
 }): Promise<{ sent: boolean; reason?: string }> {
   try {
     const targetClubId = params.clubId || DEFAULT_CLUB_ID;
@@ -198,6 +200,7 @@ export async function sendClubMedicalChatAlert(params: {
         playerId: params.playerId,
         appUrl: rawAppUrl,
         contacts,
+        quickActions: params.quickActions,
       });
     }
 

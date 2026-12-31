@@ -89,6 +89,16 @@ export default function CoachReadinessClient({
     setSelectedTeamId(currentTeamId);
   }, [currentTeamId]);
 
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const hash = window.location.hash;
+    if (!hash || !hash.startsWith("#player-")) return;
+    const el = document.getElementById(hash.slice(1));
+    if (el) {
+      el.scrollIntoView({ behavior: "smooth", block: "center" });
+    }
+  }, [currentTeamId, currentDate, players.length]);
+
   const isDoctorOrAdmin = userRole === "doctor" || userRole === "admin";
 
   // Навігація по датах
@@ -725,6 +735,7 @@ export default function CoachReadinessClient({
           initialDate={selectedDoctorDate}
           todayDate={todayStr}
           userRole={userRole}
+          returnTo={`/team/readiness?teamId=${encodeURIComponent(selectedTeamId)}&date=${encodeURIComponent(currentDate)}#player-${encodeURIComponent(selectedDoctorPlayer.playerId)}`}
           onClose={() => {
             setSelectedDoctorPlayerId(null);
             setSelectedDoctorDate(undefined);
@@ -838,7 +849,8 @@ function PlayerReadinessCard({
 
   return (
     <div
-      className={`p-4 rounded-2xl border transition-all backdrop-blur-sm ${style.border} ${style.bg}`}
+      id={`player-${player.playerId}`}
+      className={`scroll-mt-24 p-4 rounded-2xl border transition-all backdrop-blur-sm ${style.border} ${style.bg}`}
     >
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         {/* Гравець та статус */}

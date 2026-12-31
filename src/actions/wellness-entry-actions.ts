@@ -25,6 +25,7 @@ import {
   escapeTelegramHtml,
   sendClubMedicalChatAlert,
 } from "@/lib/medical-telegram";
+import { buildMedicalAlertQuickActions } from "@/lib/injury-prefill";
 import {
   ILLNESS_SYMPTOM_LABELS_UA,
   PAIN_SYMPTOM_LABELS_UA,
@@ -564,6 +565,12 @@ export async function submitWellnessEntryAction(input: SubmitWellnessEntryInput)
         clubId,
         playerId: input.playerId,
         htmlText: lines.join("\n"),
+        quickActions: buildMedicalAlertQuickActions({
+          playerId: input.playerId,
+          date: entryPayload.date,
+          hasPain,
+          hasIllness,
+        }),
       });
     } catch {}
   }

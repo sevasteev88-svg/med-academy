@@ -3,6 +3,7 @@
 import { createClient } from "@/utils/supabase/server";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
+import { sanitizeLoginNextPath } from "@/lib/injury-prefill";
 
 export type AuthState = { error?: string; success?: boolean };
 
@@ -10,6 +11,7 @@ export async function loginAction(_prev: AuthState, formData: FormData): Promise
   const supabase = await createClient();
   const email = formData.get("email") as string;
   const password = formData.get("password") as string;
+  const nextPath = sanitizeLoginNextPath(formData.get("next") as string | null);
 
   if (!email || !password) return { error: "Заповніть всі поля" };
 
@@ -17,7 +19,7 @@ export async function loginAction(_prev: AuthState, formData: FormData): Promise
   if (error) return { error: "Невірний email або пароль" };
 
   revalidatePath("/", "layout");
-  redirect("/");
+  redirect(nextPath);
 }
 
 export async function logoutAction() {

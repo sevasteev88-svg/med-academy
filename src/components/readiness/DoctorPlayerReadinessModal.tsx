@@ -171,6 +171,12 @@ function formatFullUaDate(dateStr?: string | null): string {
   return parts.length === 3 ? `${parts[2]}.${parts[1]}.${parts[0]}` : dateStr;
 }
 
+function appendReturnTo(url: string, returnTo?: string): string {
+  if (!returnTo) return url;
+  const sep = url.includes("?") ? "&" : "?";
+  return `${url}${sep}returnTo=${encodeURIComponent(returnTo)}`;
+}
+
 export interface DoctorPlayerReadinessModalProps {
   player: PlayerReadinessResult;
   onClose: () => void;
@@ -188,6 +194,7 @@ export interface DoctorPlayerReadinessModalProps {
   initialDate?: string;
   todayDate?: string;
   userRole?: "coach" | "doctor" | "admin";
+  returnTo?: string;
 }
 
 export function DoctorPlayerReadinessModal({
@@ -199,6 +206,7 @@ export function DoctorPlayerReadinessModal({
   initialDate,
   todayDate,
   userRole,
+  returnTo,
 }: DoctorPlayerReadinessModalProps) {
   const isDoctorOrAdmin = userRole !== "coach";
   const [activeDate, setActiveDate] = useState<string>(initialDate || player.date);
@@ -1332,7 +1340,7 @@ export function DoctorPlayerReadinessModal({
                           <div className="text-right pt-0.5">
                             {locationMismatch && details.painLocations?.[0] ? (
                               <Link
-                                href={buildInjuryUrl(player.playerId, activeDate, details)}
+                                href={appendReturnTo(buildInjuryUrl(player.playerId, activeDate, details), returnTo)}
                                 className="text-[11px] font-semibold text-amber-300 hover:text-amber-200 transition-colors inline-flex items-center gap-1"
                               >
                                 <span>
@@ -1341,11 +1349,12 @@ export function DoctorPlayerReadinessModal({
                               </Link>
                             ) : (
                               <Link
-                                href={
+                                href={appendReturnTo(
                                   details.pain
                                     ? buildInjuryUrl(player.playerId, activeDate, details)
-                                    : `/injuries/new?playerId=${player.playerId}&date=${activeDate}`
-                                }
+                                    : `/injuries/new?playerId=${player.playerId}&date=${activeDate}`,
+                                  returnTo
+                                )}
                                 className="text-[10px] text-slate-400 hover:text-slate-200 transition-colors inline-flex items-center gap-1"
                               >
                                 <span>+ Зафіксувати нову / іншу травму</span>
@@ -1359,7 +1368,7 @@ export function DoctorPlayerReadinessModal({
                         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                           <span className="text-[10px] text-rose-300/80">Потребує огляду:</span>
                           <Link
-                            href={buildInjuryUrl(player.playerId, activeDate, details)}
+                            href={appendReturnTo(buildInjuryUrl(player.playerId, activeDate, details), returnTo)}
                             className="px-3 py-1.5 rounded-xl bg-gradient-to-r from-rose-600 to-red-600 hover:from-rose-500 hover:to-red-500 text-white text-xs font-bold transition-all shadow-md shadow-rose-900/30 active:scale-95 flex items-center justify-center gap-1.5"
                           >
                             <span>🚑</span>
@@ -1369,7 +1378,7 @@ export function DoctorPlayerReadinessModal({
                       ) : (
                         <div className="text-right">
                           <Link
-                            href={`/injuries/new?playerId=${player.playerId}&date=${activeDate}`}
+                            href={appendReturnTo(`/injuries/new?playerId=${player.playerId}&date=${activeDate}`, returnTo)}
                             className="text-[10px] text-slate-500 hover:text-slate-300 transition-colors inline-flex items-center gap-1"
                           >
                             <span>+ Зафіксувати травму вручну</span>
@@ -1495,11 +1504,12 @@ export function DoctorPlayerReadinessModal({
                         {isDoctorOrAdmin && (
                           <div className="text-right pt-0.5">
                             <Link
-                              href={
+                              href={appendReturnTo(
                                 details.illness
                                   ? buildIllnessUrl(player.playerId, activeDate, details)
-                                  : `/injuries/new?playerId=${player.playerId}&type=other&location=other&vas=0&date=${activeDate}&onset=gradual&mechanism=non_contact&osiics=INFC&isIllness=true`
-                              }
+                                  : `/injuries/new?playerId=${player.playerId}&type=other&location=other&vas=0&date=${activeDate}&onset=gradual&mechanism=non_contact&osiics=INFC&isIllness=true`,
+                                returnTo
+                              )}
                               className="text-[10px] text-slate-400 hover:text-slate-200 transition-colors inline-flex items-center gap-1"
                             >
                               <span>+ Оформити новий лікарняний</span>
@@ -1512,7 +1522,7 @@ export function DoctorPlayerReadinessModal({
                         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                           <span className="text-[10px] text-amber-300/80">Оформити ізоляцію:</span>
                           <Link
-                            href={buildIllnessUrl(player.playerId, activeDate, details)}
+                            href={appendReturnTo(buildIllnessUrl(player.playerId, activeDate, details), returnTo)}
                             className="px-3 py-1.5 rounded-xl bg-gradient-to-r from-amber-600 to-orange-600 hover:from-amber-500 hover:to-orange-500 text-white text-xs font-bold transition-all shadow-md shadow-amber-900/30 active:scale-95 flex items-center justify-center gap-1.5"
                           >
                             <span>🤒</span>
@@ -1522,7 +1532,7 @@ export function DoctorPlayerReadinessModal({
                       ) : (
                         <div className="text-right">
                           <Link
-                            href={`/injuries/new?playerId=${player.playerId}&type=other&location=other&vas=0&date=${activeDate}&onset=gradual&mechanism=non_contact&osiics=INFC&isIllness=true`}
+                            href={appendReturnTo(`/injuries/new?playerId=${player.playerId}&type=other&location=other&vas=0&date=${activeDate}&onset=gradual&mechanism=non_contact&osiics=INFC&isIllness=true`, returnTo)}
                             className="text-[10px] text-slate-500 hover:text-slate-300 transition-colors inline-flex items-center gap-1"
                           >
                             <span>+ Оформити лікарняний вручну</span>

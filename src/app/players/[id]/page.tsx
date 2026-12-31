@@ -34,6 +34,7 @@ import { PlayerEhrTransferButton } from "@/components/players/PlayerEhrTransferB
 import PlayerArchiveControl from "@/components/players/PlayerArchiveControl";
 import { getCurrentUser } from "@/lib/auth";
 import { canUserAccessTeam } from "@/lib/team-access";
+import { sanitizeReturnToPath } from "@/lib/injury-prefill";
 import { POSITION_LABELS, POSITION_FULL, DOMINANT_UA, LOCATION_UA, SEVERITY_UA, INJURY_TYPE_UA, STATUS_UA, isIllnessCase, formatMedicalCaseType, formatMedicalCaseLocation } from "@/lib/constants";
 import PlayerConsentsCard from "@/components/consents/PlayerConsentsCard";
 import PlayerParentAccessCard from "@/components/parent/PlayerParentAccessCard";
@@ -57,8 +58,9 @@ function vasVariant(v: number): "ok"|"warn"|"danger" { if(v>=7)return"danger";if
 function statusVariant(s: string): "ok"|"warn"|"danger"|"neutral" { if(s==="active")return"danger";if(s==="rehabilitation")return"warn";return"neutral"; }
 function calcDaysMissed(inj: any): number { if(inj.actual_return_date)return Math.max(0,Math.floor((new Date(inj.actual_return_date).getTime()-new Date(inj.date_of_injury).getTime())/86400000)); if(inj.status==="active"||inj.status==="rehabilitation")return daysSince(inj.date_of_injury); return 0; }
 
-export default async function PlayerDetailPage({ params, searchParams }: { params: Promise<{id:string}>; searchParams: Promise<{from?:string;to?:string;tab?:string}> }) {
-  const { id } = await params; const { from, to, tab } = await searchParams;
+export default async function PlayerDetailPage({ params, searchParams }: { params: Promise<{id:string}>; searchParams: Promise<{from?:string;to?:string;tab?:string;returnTo?:string}> }) {
+  const { id } = await params; const { from, to, tab, returnTo } = await searchParams;
+  const safeReturnTo = sanitizeReturnToPath(returnTo);
   const supabase = await createClient();
 
   let injuryQuery = supabase.from("injuries").select("*").eq("player_id", id).order("date_of_injury", { ascending: false });
@@ -519,12 +521,26 @@ export default async function PlayerDetailPage({ params, searchParams }: { param
       <div className="max-w-5xl mx-auto space-y-6">
         
         {/* Хлібні крихти */}
-        <div className="flex items-center gap-2">
-          <Link href="/players" className="text-slate-400 hover:text-sky-300 text-xs font-semibold transition-colors flex items-center gap-1">
-            <span>←</span> До списку гравців
-          </Link>
-          <span className="text-slate-600 text-xs">/</span>
-          <span className="text-slate-300 text-xs font-mono">{player.teams.name}</span>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            {safeReturnTo && safeReturnTo.startsWith("/team/readiness") && (
+              <>
+                <Link
+                  href={safeReturnTo}
+                  className="px-3 py-1.5 rounded-xl text-xs font-bold bg-sky-500/15 border border-sky-500/40 hover:bg-sky-500/25 text-sky-200 transition-all inline-flex items-center gap-1.5 shadow-sm"
+                >
+                  <span>←</span>
+                  <span>Назад до світлофора ({player.teams.name})</span>
+                </Link>
+                <span className="text-slate-600 text-xs">/</span>
+              </>
+            )}
+            <Link href="/players" className="text-slate-400 hover:text-sky-300 text-xs font-semibold transition-colors flex items-center gap-1">
+              <span>←</span> До списку гравців
+            </Link>
+            <span className="text-slate-600 text-xs">/</span>
+            <span className="text-slate-300 text-xs font-mono">{player.teams.name}</span>
+          </div>
         </div>
 
         {/* Hero Card футболіста */}

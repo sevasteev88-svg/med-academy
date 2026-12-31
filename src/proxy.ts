@@ -1,5 +1,6 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
+import { sanitizeLoginNextPath } from "@/lib/injury-prefill";
 
 const PUBLIC_EXACT_PATHS = new Set(["/login", "/register", "/privacy", "/demo", "/parent"]);
 
@@ -55,7 +56,8 @@ export async function proxy(request: NextRequest) {
   // Публічні сторінки та зовнішні інтеграції (портали, вебхуки з підписами, cron з CRON_SECRET)
   if (isPublicPath(path)) {
     if (user && (path === "/login" || path === "/register")) {
-      return NextResponse.redirect(new URL("/", request.url));
+      const nextParam = sanitizeLoginNextPath(request.nextUrl.searchParams.get("next"));
+      return NextResponse.redirect(new URL(nextParam, request.url));
     }
     return response;
   }
@@ -72,7 +74,11 @@ export async function proxy(request: NextRequest) {
     if (path.startsWith("/api/")) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
-    return NextResponse.redirect(new URL("/login", request.url));
+    const loginUrl = new URL("/login", request.url);
+    if (path !== "/" && path !== "/login") {
+      loginUrl.searchParams.set("next", `${path}${request.nextUrl.search}`);
+    }
+    return NextResponse.redirect(loginUrl);
   }
 
   return response;

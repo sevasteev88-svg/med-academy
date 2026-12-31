@@ -50,6 +50,7 @@ import {
   getClubMedicalTelegramConfig,
   sendClubMedicalChatAlert,
 } from "@/lib/medical-telegram";
+import { buildMedicalAlertQuickActions } from "@/lib/injury-prefill";
 import { getClubTelegramConfig } from "@/lib/club-telegram";
 import {
   buildParentTelegramDeepLink,
@@ -1402,6 +1403,12 @@ export async function submitParentMessageAction(input: {
       clubId: tokenRow.club_id,
       playerId: tokenRow.player_id,
       htmlText: lines.join("\n"),
+      quickActions: buildMedicalAlertQuickActions({
+        playerId: tokenRow.player_id,
+        date: (inserted as any).created_at?.slice(0, 10) || new Date().toISOString().slice(0, 10),
+        parentMessageId: inserted.id,
+        parentMessageCategory: input.category,
+      }),
     });
   } catch {}
 
@@ -1752,6 +1759,12 @@ export async function submitParentWellnessAction(input: {
         clubId,
         playerId: tokenRow.player_id,
         htmlText: alertLines.join("\n"),
+        quickActions: buildMedicalAlertQuickActions({
+          playerId: tokenRow.player_id,
+          date: today,
+          hasPain: Boolean(input.pain),
+          hasIllness: Boolean(input.illness),
+        }),
       });
     } catch {}
   }

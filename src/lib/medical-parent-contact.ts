@@ -6,6 +6,7 @@ import {
   formatRecommendationTelegramHtml,
 } from "@/lib/telegram-recipients";
 import type { TelegramWebhookUpdate } from "@/types/telegram";
+import type { MedicalAlertQuickAction } from "@/lib/injury-prefill";
 
 export interface ResolvedParentContact {
   key: string;
@@ -456,24 +457,44 @@ export function buildMedicalAlertInlineKeyboard(params: {
   playerId?: string;
   appUrl?: string;
   contacts: ResolvedParentContact[];
+  quickActions?: MedicalAlertQuickAction[];
 }): TelegramInlineKeyboardMarkup | undefined {
   const rows: Array<Array<TelegramInlineButton>> = [];
 
   // Row 1: Open player card (must remain inline_keyboard[0][0] when configured)
   const rawAppUrl = (params.appUrl || "").trim().replace(/\/+$/, "");
-  if (params.playerId && /^https?:\/\/.+/i.test(rawAppUrl)) {
+  let validBaseUrl: string | null = null;
+  if (/^https?:\/\/.+/i.test(rawAppUrl)) {
     try {
       const parsed = new URL(rawAppUrl);
       if (parsed.hostname !== "localhost" && parsed.hostname !== "127.0.0.1") {
-        rows.push([
-          {
-            text: "👤 Відкрити картку гравця",
-            url: `${rawAppUrl}/players/${encodeURIComponent(params.playerId)}`,
-          },
-        ]);
+        validBaseUrl = rawAppUrl;
       }
     } catch {
-      // Invalid URL — skip card button
+      validBaseUrl = null;
+    }
+  }
+
+  if (params.playerId && validBaseUrl) {
+    rows.push([
+      {
+        text: "👤 Відкрити картку гравця",
+        url: `${validBaseUrl}/players/${encodeURIComponent(params.playerId)}`,
+      },
+    ]);
+  }
+
+  // Optional Row 2: direct injury / illness fixation actions from Telegram alert
+  if (validBaseUrl && params.quickActions && params.quickActions.length > 0) {
+    const actionButtons: TelegramInlineButton[] = params.quickActions
+      .filter((a) => a && a.text && a.path && a.path.startsWith("/"))
+      .slice(0, 2)
+      .map((a) => ({
+        text: a.text,
+        url: `${validBaseUrl}${a.path}`,
+      }));
+    if (actionButtons.length > 0) {
+      rows.push(actionButtons);
     }
   }
 

@@ -1,12 +1,19 @@
 "use client";
 
-import { useActionState, useState, useTransition } from "react";
+import { Suspense, useActionState, useState, useTransition } from "react";
 import { loginAction, type AuthState } from "@/actions/auth-actions";
 import { enterDemoClubAction } from "@/actions/demo-actions";
 import Link from "next/link";
 import Image from "next/image";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import Card, { Button, Input } from "@/components/ui/Card";
+import { sanitizeLoginNextPath } from "@/lib/injury-prefill";
+
+function LoginNextHiddenInput() {
+  const searchParams = useSearchParams();
+  const safeNext = sanitizeLoginNextPath(searchParams.get("next"));
+  return <input type="hidden" name="next" value={safeNext} />;
+}
 
 export default function LoginPage() {
   const router = useRouter();
@@ -38,6 +45,9 @@ export default function LoginPage() {
 
         <Card className="p-6">
           <form action={formAction} className="space-y-4">
+            <Suspense fallback={null}>
+              <LoginNextHiddenInput />
+            </Suspense>
             <Input
               label="Email"
               name="email"
