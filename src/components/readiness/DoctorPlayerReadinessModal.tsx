@@ -174,7 +174,15 @@ function formatFullUaDate(dateStr?: string | null): string {
 export interface DoctorPlayerReadinessModalProps {
   player: PlayerReadinessResult;
   onClose: () => void;
-  onAcknowledge?: (playerId: string, date: string) => void;
+  onAcknowledge?: (
+    playerId: string,
+    date: string
+  ) => Promise<{
+    success: boolean;
+    reviewedByRole?: "coach" | "doctor" | "admin";
+    reviewedAt?: string;
+    error?: string;
+  } | void> | void;
   onOverrideSaved?: (playerId: string, override: ReadinessOverride | null) => void;
   isPendingAck?: boolean;
   initialDate?: string;
@@ -385,6 +393,62 @@ export function DoctorPlayerReadinessModal({
     details?.doctorRecommendation || null
   );
   const [isRefreshingReplies, setIsRefreshingReplies] = useState(false);
+  const [isSubmittingAck, setIsSubmittingAck] = useState(false);
+  const [ackModalFeedback, setAckModalFeedback] = useState<{
+    date: string;
+    text: string;
+    isError?: boolean;
+  } | null>(null);
+
+  useEffect(() => {
+    setAckModalFeedback((prev) => (prev && prev.date === activeDate ? prev : null));
+  }, [activeDate]);
+
+  const handleModalAcknowledge = async () => {
+    if (!onAcknowledge || isSubmittingAck || isPendingAck) return;
+    setIsSubmittingAck(true);
+    setAckModalFeedback(null);
+    try {
+      const res = await onAcknowledge(player.playerId, activeDate);
+      if (res && res.success === false) {
+        setAckModalFeedback({
+          date: activeDate,
+          text: res.error || "Помилка при збереженні відмітки перегляду",
+          isError: true,
+        });
+        return;
+      }
+      if (!isIn7DayStrip && historicalDayCache[activeDate]) {
+        const resolvedRole = res?.reviewedByRole || (userRole as "coach" | "doctor" | "admin") || "doctor";
+        const resolvedAt = res?.reviewedAt || new Date().toISOString();
+        setHistoricalDayCache((prev) => ({
+          ...prev,
+          [activeDate]: {
+            ...prev[activeDate],
+            point: {
+              ...prev[activeDate].point,
+              isAcknowledged: true,
+              reviewedByRole: resolvedRole,
+              reviewedAt: resolvedAt,
+            },
+          },
+        }));
+      }
+      setAckModalFeedback({
+        date: activeDate,
+        text: `✓ Анкету за ${formatFullUaDate(activeDate)} взято до уваги`,
+      });
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : "Помилка мережі";
+      setAckModalFeedback({
+        date: activeDate,
+        text: msg,
+        isError: true,
+      });
+    } finally {
+      setIsSubmittingAck(false);
+    }
+  };
 
   // Ручна корекція світлофора лікарем
   const [overrideColor, setOverrideColor] = useState<ManualReadinessColor>(
@@ -735,7 +799,17 @@ export function DoctorPlayerReadinessModal({
                   <span className="text-[9px] text-slate-400 leading-tight mt-0.5 truncate max-w-full">
                     {isTodayDay ? "Сьогодні" : pt.label}
                   </span>
-                  <span className={`w-2 h-2 rounded-full mt-1.5 ${dotBg}`} />
+                  <span className="flex items-center gap-1 mt-1.5">
+                    <span className={`w-2 h-2 rounded-full ${dotBg}`} />
+                    {pt.isAcknowledged && (
+                      <span
+                        title={`Взято до уваги (${pt.reviewedByRole === "doctor" ? "лікар" : pt.reviewedByRole === "coach" ? "тренер" : "штаб"})`}
+                        className="text-[9px] leading-none text-emerald-400 font-bold"
+                      >
+                        ✓
+                      </span>
+                    )}
+                  </span>
                 </button>
               );
             })}
@@ -954,58 +1028,95 @@ export function DoctorPlayerReadinessModal({
                   : "Анкету в цей день не заповнено"}
               </span>
             </div>
+            {isSelectedToday &&
+              player.isBaselineReady &&
+              player.zScore !== null &&
+              player.personalMean !== null &&
+              player.todayComposite !== null && (
+                <div
+                  className={`text-[11px] mt-1 font-mono ${
+                    player.status === "red" && player.zScore <= -1.5
+                      ? "text-rose-300 font-semibold"
+                      : player.status === "yellow" && player.zScore <= -1.0
+                      ? "text-amber-300 font-semibold"
+                      : "text-slate-400"
+                  }`}
+                >
+                  Бал сьогодні: {player.todayComposite}/15 · Особиста норма: {player.personalMean} (±
+                  {player.personalStdDev ?? 0}) · Z-score: {player.zScore}
+                </div>
+              )}
           </div>
 
-          {onAcknowledge && (
-            <div className="shrink-0 flex flex-col sm:items-end gap-1">
-              {isAck ? (
-                <div className="flex flex-col sm:items-end gap-1">
-                  <span className="px-3 py-1.5 rounded-xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-xs font-semibold flex items-center gap-1.5 shadow-sm">
-                    <span>✓</span>
-                    <span>
-                      Взято до уваги ({ackRole === "doctor" ? "лікар" : ackRole === "coach" ? "тренер" : "штаб"})
+          {onAcknowledge && (() => {
+            const hasSurveyForActiveDate = isSelectedToday
+              ? player.grayReason !== "no_entry_today" && player.grayReason !== "no_consent"
+              : Boolean(details);
+            const busyAck = Boolean(isPendingAck || isSubmittingAck);
+
+            return (
+              <div className="shrink-0 flex flex-col sm:items-end gap-1.5">
+                {isAck ? (
+                  <div className="flex flex-col sm:items-end gap-1">
+                    <div className="flex flex-wrap items-center gap-1.5 justify-end">
+                      <span className="px-3 py-1.5 rounded-xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-xs font-semibold flex items-center gap-1.5 shadow-sm">
+                        <span>✓</span>
+                        <span>
+                          Взято до уваги ({ackRole === "doctor" ? "лікар" : ackRole === "coach" ? "тренер" : "штаб"})
+                        </span>
+                      </span>
+                      {isDoctorOrAdmin && ackRole === "coach" && hasSurveyForActiveDate && (
+                        <button
+                          type="button"
+                          disabled={busyAck}
+                          onClick={handleModalAcknowledge}
+                          className="px-3 py-1.5 rounded-xl bg-sky-600/85 hover:bg-sky-500 text-white text-xs font-bold transition-all shadow-sm active:scale-95 disabled:opacity-40 flex items-center gap-1 cursor-pointer"
+                        >
+                          <span>🩺</span>
+                          <span>{busyAck ? "Збереження..." : "Взято до уваги (лікар)"}</span>
+                        </button>
+                      )}
+                    </div>
+                    <span className="text-[10px] text-emerald-400/90 font-medium flex items-center gap-1">
+                      <span>📱</span>
+                      <span>Футболіст бачить відмітку у додатку</span>
                     </span>
-                  </span>
-                  <span className="text-[10px] text-emerald-400/90 font-medium flex items-center gap-1">
-                    <span>📱</span>
-                    <span>Футболіст бачить відмітку у додатку</span>
-                  </span>
-                </div>
-              ) : (
-                <button
-                  type="button"
-                  disabled={
-                    isPendingAck ||
-                    (!details &&
-                      !isSelectedToday &&
-                      (isIn7DayStrip
-                        ? activePoint?.status === "gray"
-                        : !archivedEntry || archivedEntry.point.status === "gray"))
-                  }
-                  onClick={() => {
-                    onAcknowledge(player.playerId, activeDate);
-                    if (!isIn7DayStrip && historicalDayCache[activeDate]) {
-                      setHistoricalDayCache((prev) => ({
-                        ...prev,
-                        [activeDate]: {
-                          ...prev[activeDate],
-                          point: {
-                            ...prev[activeDate].point,
-                            isAcknowledged: true,
-                            reviewedByRole: (userRole as any) || "doctor",
-                          },
-                        },
-                      }));
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={busyAck || !hasSurveyForActiveDate}
+                    title={
+                      !hasSurveyForActiveDate
+                        ? "Анкету за цей день не заповнено"
+                        : `Позначити анкету за ${formatFullUaDate(activeDate)} як переглянуту`
                     }
-                  }}
-                  className="px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-sky-600 to-blue-600 hover:from-sky-500 hover:to-blue-500 text-white text-xs font-bold transition-all shadow-md shadow-sky-600/25 active:scale-95 disabled:opacity-40 flex items-center gap-1.5 cursor-pointer"
-                >
-                  <span>👁️</span>
-                  <span>{isPendingAck ? "Збереження..." : "Взято до уваги"}</span>
-                </button>
-              )}
-            </div>
-          )}
+                    onClick={handleModalAcknowledge}
+                    className="px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-sky-600 to-blue-600 hover:from-sky-500 hover:to-blue-500 text-white text-xs font-bold transition-all shadow-md shadow-sky-600/25 active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <span>👁️</span>
+                    <span>
+                      {busyAck
+                        ? "Збереження..."
+                        : isSelectedToday
+                        ? "Взято до уваги"
+                        : `Взято до уваги за ${formatShortDayMonth(activeDate)}`}
+                    </span>
+                  </button>
+                )}
+
+                {ackModalFeedback?.date === activeDate && (
+                  <span
+                    className={`text-[11px] font-medium ${
+                      ackModalFeedback.isError ? "text-rose-300" : "text-emerald-300"
+                    }`}
+                  >
+                    {ackModalFeedback.text}
+                  </span>
+                )}
+              </div>
+            );
+          })()}
         </div>
 
         {/* 1. ВІДПОВІДІ АНКЕТИ (ВКЛЮЧНО З ПРИВАТНИМИ ПОЛЯМИ СТРЕСУ ТА КОМЕНТАРЕМ) */}

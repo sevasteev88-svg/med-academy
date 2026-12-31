@@ -387,10 +387,18 @@ export async function acknowledgeReadinessAction(input: {
     return { success: false, error: access.error };
   }
 
+  if (input.date !== undefined && !/^\d{4}-\d{2}-\d{2}$/.test(input.date)) {
+    return { success: false, error: "Некоректний формат дати (очікується YYYY-MM-DD)" };
+  }
+
   const role = (user.role as "coach" | "doctor" | "admin") || "coach";
   const clubId = access.player.club_id || user.clubId;
   const timezone = await getClubTimezone(clubId);
-  const targetDate = input.date || getClubDate(timezone);
+  const clubToday = getClubDate(timezone);
+  const targetDate = input.date || clubToday;
+  if (targetDate > clubToday) {
+    return { success: false, error: "Неможливо підтвердити анкету за майбутню дату" };
+  }
   const nowIso = new Date().toISOString();
   const staffName =
     user.fullName ||
@@ -505,10 +513,14 @@ export async function acknowledgeReadinessAction(input: {
       const formattedDate = parts.length === 3 ? `${parts[2]}.${parts[1]}.${parts[0]}` : targetDate;
       const safeStaff = escapeTelegramHtmlText(staffName);
       const safeDate = escapeTelegramHtmlText(formattedDate);
+      const isPastDate = targetDate < clubToday;
+      const closingLine = isPastDate
+        ? `Дякуємо за регулярність! ⚽`
+        : `Дякуємо за регулярність! Гарного та продуктивного тренування! ⚽`;
       const msgHtml =
         `✅ <b>Вашу анкету переглянуто</b>\n\n` +
         `Медичний штаб (${safeStaff}) переглянув(ла) ваш звіт за <b>${safeDate}</b> та взяв(ла) його до уваги.\n\n` +
-        `Дякуємо за регулярність! Гарного та продуктивного тренування! ⚽`;
+        closingLine;
 
       for (const chatId of resolved.allChatIds) {
         await fetch(`https://api.telegram.org/bot${botToken}/sendMessage`, {
@@ -538,6 +550,45 @@ export async function acknowledgeReadinessAction(input: {
     reviewedAt: nowIso,
     reviewedByRole: role,
     reviewedByName: staffName,
+  };
+}
+
+function resolveEffectiveAcknowledgement(
+  entry: WellnessEntry,
+  clubAck: any
+): {
+  isAcknowledged: boolean;
+  reviewedAt: string | null;
+  reviewedByRole: "coach" | "doctor" | "admin" | null;
+  reviewedByName: string | null;
+} {
+  const entryAt = entry.reviewed_at || null;
+  const entryRole = (entry.reviewed_by_role as "coach" | "doctor" | "admin" | undefined) || null;
+  const entryName = entry.reviewed_by_name || null;
+
+  if (!clubAck) {
+    return {
+      isAcknowledged: Boolean(entry.acknowledged || entryAt),
+      reviewedAt: entryAt,
+      reviewedByRole: entryRole,
+      reviewedByName: entryName,
+    };
+  }
+
+  const clubAt = (clubAck.reviewed_at as string | undefined) || null;
+  const clubRole = (clubAck.reviewed_by_role as "coach" | "doctor" | "admin" | undefined) || null;
+  const clubName = (clubAck.reviewed_by_name as string | undefined) || null;
+
+  const preferClubAck =
+    !entryAt ||
+    (clubAt !== null && clubAt >= entryAt) ||
+    (clubRole === "doctor" && entryRole !== "doctor");
+
+  return {
+    isAcknowledged: true,
+    reviewedAt: preferClubAck ? clubAt || entryAt : entryAt,
+    reviewedByRole: preferClubAck ? clubRole || entryRole : entryRole || clubRole,
+    reviewedByName: preferClubAck ? clubName || entryName : entryName || clubName,
   };
 }
 
@@ -968,10 +1019,11 @@ export async function getTeamReadinessAction(params?: {
     const ackKey = `${entry.player_id}_${entry.date}`;
     const clubAck = clubAcknowledgements[ackKey];
     if (clubAck) {
-      entry.acknowledged = true;
-      entry.reviewed_at = entry.reviewed_at || clubAck.reviewed_at;
-      entry.reviewed_by_role = entry.reviewed_by_role || clubAck.reviewed_by_role;
-      entry.reviewed_by_name = entry.reviewed_by_name || clubAck.reviewed_by_name;
+      const resolvedAck = resolveEffectiveAcknowledgement(entry, clubAck);
+      entry.acknowledged = resolvedAck.isAcknowledged;
+      entry.reviewed_at = resolvedAck.reviewedAt;
+      entry.reviewed_by_role = resolvedAck.reviewedByRole;
+      entry.reviewed_by_name = resolvedAck.reviewedByName;
     }
 
     const list = entriesByPlayer.get(entry.player_id) || [];
@@ -1243,15 +1295,15 @@ export async function getPlayerReadinessDayAction(input: {
       };
     } else {
       const { compositeScore, status } = computeSimpleDayStatus(mergedEntry, config.thresholds);
-      const isAck = Boolean(mergedEntry.acknowledged || mergedEntry.reviewed_at || clubAck);
+      const resolvedAck = resolveEffectiveAcknowledgement(mergedEntry, clubAck);
       point = {
         date: targetDate,
         compositeScore,
         status,
         label: `${compositeScore}/15`,
-        isAcknowledged: isAck,
-        reviewedByRole: mergedEntry.reviewed_by_role || clubAck?.reviewed_by_role || null,
-        reviewedAt: mergedEntry.reviewed_at || clubAck?.reviewed_at || null,
+        isAcknowledged: resolvedAck.isAcknowledged,
+        reviewedByRole: resolvedAck.reviewedByRole,
+        reviewedAt: resolvedAck.reviewedAt,
         details: {
           pain: mergedEntry.pain,
           painVas: mergedEntry.pain_vas,

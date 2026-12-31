@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useTransition, useEffect } from "react";
+import React, { useState, useEffect } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -10,6 +10,7 @@ import {
   type ReadinessOverride,
   type ReadinessMedicalCase,
   applyReadinessOverride,
+  applyAcknowledgeToPlayerResult,
 } from "@/lib/readiness";
 import { formatLocation } from "@/lib/dictionaries";
 import {
@@ -69,13 +70,16 @@ export default function CoachReadinessClient({
   const [selectedTeamId, setSelectedTeamId] = useState(currentTeamId);
   const [filterStatus, setFilterStatus] = useState<"all" | "attention" | "green" | "gray" | "medical">("all");
   const [searchQuery, setSearchQuery] = useState("");
-  const [pendingPlayerId, setPendingPlayerId] = useState<string | null>(null);
-  const [selectedDoctorPlayer, setSelectedDoctorPlayer] = useState<PlayerReadinessResult | null>(null);
+  const [pendingAckKey, setPendingAckKey] = useState<string | null>(null);
+  const [selectedDoctorPlayerId, setSelectedDoctorPlayerId] = useState<string | null>(null);
   const [selectedDoctorDate, setSelectedDoctorDate] = useState<string | undefined>(undefined);
   const [ackToast, setAckToast] = useState<string | null>(null);
   const [isSendingReminder, setIsSendingReminder] = useState(false);
   const [isGuideOpen, setIsGuideOpen] = useState(true);
-  const [, startTransition] = useTransition();
+
+  const selectedDoctorPlayer = selectedDoctorPlayerId
+    ? players.find((p) => p.playerId === selectedDoctorPlayerId) ?? null
+    : null;
 
   useEffect(() => {
     setPlayers(initialPlayers);
@@ -150,40 +154,55 @@ export default function CoachReadinessClient({
     }
   };
 
-  const handleAcknowledge = (playerId: string, date: string) => {
-    setPendingPlayerId(playerId);
-    startTransition(async () => {
+  const handleAcknowledge = async (
+    playerId: string,
+    date: string
+  ): Promise<{
+    success: boolean;
+    reviewedByRole?: "coach" | "doctor" | "admin";
+    reviewedAt?: string;
+    error?: string;
+  }> => {
+    const ackKey = `${playerId}_${date}`;
+    setPendingAckKey(ackKey);
+    try {
       const res = await acknowledgeReadinessAction({ playerId, date });
       if (res.success) {
+        const resolvedRole = res.reviewedByRole || (userRole as "coach" | "doctor" | "admin");
+        const resolvedAt = res.reviewedAt || new Date().toISOString();
         setPlayers((prev) =>
           prev.map((p) =>
             p.playerId === playerId
-              ? {
-                  ...p,
-                  isAcknowledged: true,
-                  reviewedByRole: res.reviewedByRole || (userRole as any),
-                  reviewedAt: res.reviewedAt || new Date().toISOString(),
-                }
+              ? applyAcknowledgeToPlayerResult(p, date, resolvedRole, resolvedAt)
               : p
           )
         );
-        setSelectedDoctorPlayer((prev) =>
-          prev && prev.playerId === playerId
-            ? {
-                ...prev,
-                isAcknowledged: true,
-                reviewedByRole: res.reviewedByRole || (userRole as any),
-                reviewedAt: res.reviewedAt || new Date().toISOString(),
-              }
-            : prev
+        const parts = date.split("-");
+        const formattedDate = parts.length === 3 ? `${parts[2]}.${parts[1]}.${parts[0]}` : date;
+        setAckToast(
+          date !== currentDate
+            ? `✓ Анкету за ${formattedDate} взято до уваги!`
+            : "✓ Анкету взято до уваги! Футболіст бачить відмітку у додатку."
         );
-        setAckToast("✓ Анкету взято до уваги! Футболіст бачить відмітку у додатку.");
         setTimeout(() => setAckToast(null), 4000);
-      } else {
-        alert(res.error || "Помилка при збереженні відмітки перегляду");
+        return {
+          success: true,
+          reviewedByRole: resolvedRole,
+          reviewedAt: resolvedAt,
+        };
       }
-      setPendingPlayerId(null);
-    });
+      alert(res.error || "Помилка при збереженні відмітки перегляду");
+      return {
+        success: false,
+        error: res.error || "Помилка при збереженні відмітки перегляду",
+      };
+    } catch (e: any) {
+      const msg = e?.message || "Помилка мережі при збереженні відмітки перегляду";
+      alert(msg);
+      return { success: false, error: msg };
+    } finally {
+      setPendingAckKey((cur) => (cur === ackKey ? null : cur));
+    }
   };
 
   const handleOverrideSaved = (playerId: string, override: ReadinessOverride | null) => {
@@ -197,7 +216,6 @@ export default function CoachReadinessClient({
       return applyReadinessOverride(p, override, isDoctorOrAdmin);
     };
     setPlayers((prev) => prev.map(updatePlayer));
-    setSelectedDoctorPlayer((prev) => (prev ? updatePlayer(prev) : null));
   };
 
   // Фільтрація списку гравців
@@ -686,10 +704,11 @@ export default function CoachReadinessClient({
               key={player.playerId}
               player={player}
               userRole={userRole}
+              zScoreYellowThreshold={config.thresholds.zScoreYellowThreshold}
               onAcknowledge={handleAcknowledge}
-              isPendingAck={pendingPlayerId === player.playerId}
+              isPendingAck={pendingAckKey === `${player.playerId}_${player.date}`}
               onOpenDoctorModal={(p, d) => {
-                setSelectedDoctorPlayer(p);
+                setSelectedDoctorPlayerId(p.playerId);
                 setSelectedDoctorDate(d);
               }}
               onSelectDate={changeDate}
@@ -707,12 +726,14 @@ export default function CoachReadinessClient({
           todayDate={todayStr}
           userRole={userRole}
           onClose={() => {
-            setSelectedDoctorPlayer(null);
+            setSelectedDoctorPlayerId(null);
             setSelectedDoctorDate(undefined);
           }}
           onAcknowledge={handleAcknowledge}
           onOverrideSaved={handleOverrideSaved}
-          isPendingAck={pendingPlayerId === selectedDoctorPlayer.playerId}
+          isPendingAck={Boolean(
+            pendingAckKey && pendingAckKey.startsWith(`${selectedDoctorPlayer.playerId}_`)
+          )}
         />
       )}
     </div>
@@ -725,6 +746,7 @@ export default function CoachReadinessClient({
 function PlayerReadinessCard({
   player,
   userRole,
+  zScoreYellowThreshold,
   onAcknowledge,
   isPendingAck,
   onOpenDoctorModal,
@@ -733,6 +755,7 @@ function PlayerReadinessCard({
 }: {
   player: PlayerReadinessResult;
   userRole: "coach" | "doctor" | "admin";
+  zScoreYellowThreshold: number;
   onAcknowledge: (playerId: string, date: string) => void;
   isPendingAck: boolean;
   onOpenDoctorModal?: (player: PlayerReadinessResult, initialDate?: string) => void;
@@ -925,8 +948,14 @@ function PlayerReadinessCard({
 
         {/* Прапорці фізичного стану, тренд та кнопка «Взято до уваги» */}
         <div className="flex flex-col sm:flex-row sm:items-center gap-4 lg:justify-end">
-          {/* Категорії фізичних прапорців */}
-          {player.flagCategories.length > 0 && (
+          {/* Категорії фізичних прапорців та Z-score відхилення */}
+          {(player.flagCategories.length > 0 ||
+            ((player.status === "red" || player.status === "yellow") &&
+              !player.manualOverride &&
+              player.zScore !== null &&
+              player.personalMean !== null &&
+              player.todayComposite !== null &&
+              player.zScore <= zScoreYellowThreshold)) && (
             <div className="flex flex-wrap items-center gap-1.5">
               <span className="text-[11px] text-slate-500 uppercase tracking-wider mr-1">
                 Флажки:
@@ -944,6 +973,24 @@ function PlayerReadinessCard({
                   </span>
                 );
               })}
+              {(player.status === "red" || player.status === "yellow") &&
+                !player.manualOverride &&
+                player.zScore !== null &&
+                player.personalMean !== null &&
+                player.todayComposite !== null &&
+                player.zScore <= zScoreYellowThreshold && (
+                  <span
+                    title={`Композит ${player.todayComposite}/15 при особистій нормі ${player.personalMean}/15 (Z-score ${player.zScore})`}
+                    className={`text-xs px-2 py-0.5 rounded-lg border flex items-center gap-1 font-medium cursor-help ${
+                      player.status === "red"
+                        ? "bg-rose-500/15 text-rose-300 border-rose-500/35"
+                        : "bg-amber-500/15 text-amber-300 border-amber-500/35"
+                    }`}
+                  >
+                    <span>📉</span>
+                    <span>Нижче норми (Z: {player.zScore})</span>
+                  </span>
+                )}
             </div>
           )}
 
@@ -1015,14 +1062,27 @@ function PlayerReadinessCard({
 
           {/* 8.5 КНОПКА «ВЗЯТО ДО УВАГИ» ТА ЗВОРОТНИЙ ЗВ'ЯЗОК (доступно для будь-якої заповненої анкети) */}
           {player.grayReason !== "no_entry_today" && player.grayReason !== "no_consent" && (
-            <div className="flex items-center">
+            <div className="flex items-center gap-2 flex-wrap">
               {player.isAcknowledged ? (
-                <span className="px-3 py-1.5 rounded-xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shadow-sm">
-                  <span>✓</span>
-                  <span>
-                    Взято до уваги ({player.reviewedByRole === "doctor" ? "лікар" : "тренер"})
+                <>
+                  <span className="px-3 py-1.5 rounded-xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shadow-sm">
+                    <span>✓</span>
+                    <span>
+                      Взято до уваги ({player.reviewedByRole === "doctor" ? "лікар" : "тренер"})
+                    </span>
                   </span>
-                </span>
+                  {isDoctorOrAdmin && player.reviewedByRole === "coach" && (
+                    <button
+                      type="button"
+                      disabled={isPendingAck}
+                      onClick={() => onAcknowledge(player.playerId, player.date)}
+                      className="px-2.5 py-1.5 rounded-xl bg-sky-600/80 hover:bg-sky-500 text-white text-xs font-bold transition-all shadow-sm active:scale-95 disabled:opacity-50 flex items-center gap-1 whitespace-nowrap cursor-pointer"
+                    >
+                      <span>🩺</span>
+                      <span>{isPendingAck ? "Збереження..." : "Підтвердити лікарем"}</span>
+                    </button>
+                  )}
+                </>
               ) : (
                 <button
                   type="button"

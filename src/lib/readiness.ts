@@ -323,6 +323,47 @@ export function applyReadinessOverride(
 }
 
 /**
+ * Оновлює стан підтвердження («Взято до уваги») для конкретної дати у результаті гравця:
+ * - позначає відповідну точку в `trendLast7Days`;
+ * - оновлює верхньорівневі поля `isAcknowledged` / `reviewedByRole` / `reviewedAt`
+ *   лише тоді, коли `date === player.date`.
+ */
+export function applyAcknowledgeToPlayerResult(
+  player: PlayerReadinessResult,
+  date: string,
+  reviewedByRole: "coach" | "doctor" | "admin",
+  reviewedAt: string
+): PlayerReadinessResult {
+  const updatedTrend = Array.isArray(player.trendLast7Days)
+    ? player.trendLast7Days.map((pt) =>
+        pt.date === date
+          ? {
+              ...pt,
+              isAcknowledged: true,
+              reviewedByRole,
+              reviewedAt,
+            }
+          : pt
+      )
+    : player.trendLast7Days;
+
+  if (date === player.date) {
+    return {
+      ...player,
+      isAcknowledged: true,
+      reviewedByRole,
+      reviewedAt,
+      trendLast7Days: updatedTrend,
+    };
+  }
+
+  return {
+    ...player,
+    trendLast7Days: updatedTrend,
+  };
+}
+
+/**
  * Головна серверна функція розрахунку готовності гравця за алгоритмом 8.4
  */
 export function evaluatePlayerReadiness(
