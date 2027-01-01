@@ -42,6 +42,7 @@ export interface ClubFullSettings {
     maskedMedicalChatId: string;
     doctorTelegram: string;
     doctorPhone: string;
+    medicalDigestAiSummaryEnabled: boolean;
   };
   ai: {
     provider: AIProvider;
@@ -231,6 +232,9 @@ export async function getComprehensiveClubSettingsAction(): Promise<{
           maskedMedicalChatId: decryptedMedicalChatId ? maskSecretValue(decryptedMedicalChatId) : "",
           doctorTelegram: settings.telegram?.doctor_telegram || "",
           doctorPhone: settings.telegram?.doctor_phone || "",
+          medicalDigestAiSummaryEnabled: Boolean(
+            settings.telegram?.medical_digest_ai_summary_enabled
+          ),
         },
         ai: {
           provider: savedProvider || resolveAIProvider(),
@@ -271,6 +275,7 @@ export async function saveComprehensiveClubSettingsAction(input: {
   newMedicalChatId?: string;
   doctorTelegram?: string;
   doctorPhone?: string;
+  medicalDigestAiSummaryEnabled?: boolean;
   aiProvider?: AIProvider;
   geminiModel?: string;
   anthropicModel?: string;
@@ -318,6 +323,11 @@ export async function saveComprehensiveClubSettingsAction(input: {
         ? input.doctorPhone.trim()
         : (currentTelegram.doctor_phone || "");
 
+    const updatedMedicalDigestAi =
+      input.medicalDigestAiSummaryEnabled !== undefined
+        ? Boolean(input.medicalDigestAiSummaryEnabled)
+        : Boolean(currentTelegram.medical_digest_ai_summary_enabled);
+
     const updatedSettings = {
       ...currentSettings,
       colors: {
@@ -346,6 +356,7 @@ export async function saveComprehensiveClubSettingsAction(input: {
         bot_username: input.telegramBotUsername?.trim() || currentTelegram.bot_username || "",
         doctor_telegram: updatedDoctorTelegram,
         doctor_phone: updatedDoctorPhone,
+        medical_digest_ai_summary_enabled: updatedMedicalDigestAi,
       },
       ai: {
         ...currentAi,

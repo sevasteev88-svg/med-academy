@@ -53,6 +53,9 @@ export default function ClubSettingsClient({
   );
   const [doctorTelegram, setDoctorTelegram] = useState(initialSettings.telegram.doctorTelegram);
   const [doctorPhone, setDoctorPhone] = useState(initialSettings.telegram.doctorPhone);
+  const [medicalDigestAiEnabled, setMedicalDigestAiEnabled] = useState(
+    Boolean(initialSettings.telegram.medicalDigestAiSummaryEnabled)
+  );
 
   // AI Provider state
   const [aiProvider, setAiProvider] = useState<AIProvider>(initialSettings.ai.provider);
@@ -98,6 +101,7 @@ export default function ClubSettingsClient({
         newMedicalChatId: medicalChatId || undefined,
         doctorTelegram,
         doctorPhone,
+        medicalDigestAiSummaryEnabled: medicalDigestAiEnabled,
         aiProvider,
         geminiModel,
         anthropicModel,
@@ -626,6 +630,23 @@ export default function ClubSettingsClient({
                   />
                 </div>
               </div>
+
+              <label className="flex items-start gap-3 p-3.5 rounded-xl bg-slate-950/70 border border-slate-800 cursor-pointer hover:border-sky-500/30 transition-colors">
+                <input
+                  type="checkbox"
+                  checked={medicalDigestAiEnabled}
+                  onChange={(e) => setMedicalDigestAiEnabled(e.target.checked)}
+                  className="mt-1 h-4 w-4 rounded border-slate-700 bg-slate-900 text-sky-500 focus:ring-sky-500"
+                />
+                <div className="space-y-0.5">
+                  <div className="text-xs font-semibold text-white">
+                    🧠 Додавати коротке ШІ-резюме у ранковий риск-дайджест лікаря
+                  </div>
+                  <p className="text-[11px] text-slate-400 leading-relaxed">
+                    Включає знеособлену ШІ-підказку пріоритетів огляду у закритому мед-чаті. Передаються лише дані гравців зі згодою на ШІ-обробку (ai_processing), без ПІБ та назви клубу.
+                  </p>
+                </div>
+              </label>
             </div>
           </div>
         </Card>

@@ -6,7 +6,18 @@ import Link from "next/link";
 
 export interface RiskAlertItem {
   id: string;
-  type: "acwr" | "wearable" | "phv" | "pain" | "hydration" | "overdue" | "pharmacy";
+  type:
+    | "acwr"
+    | "wearable"
+    | "phv"
+    | "pain"
+    | "vas_trend"
+    | "wellness"
+    | "rpe_discrepancy"
+    | "composite_risk"
+    | "hydration"
+    | "overdue"
+    | "pharmacy";
   severity: "critical" | "warning";
   playerId: string;
   playerName: string;
@@ -71,7 +82,7 @@ export default function RiskAlertsCenter({
             <div>
               <h4 className="text-xs font-bold text-emerald-300">Критичних ризиків не виявлено</h4>
               <p className="text-[11px] text-slate-400">
-                ACWR у безпечному коридорі (0.8–1.3), біометрія та велнес команди в нормі
+                ACWR у безпечному коридорі (0.8–1.3), біометрія, тренд болю ВАШ та велнес команди в нормі
               </p>
             </div>
           </div>
@@ -100,7 +111,7 @@ export default function RiskAlertsCenter({
                 </span>
               </div>
               <p className="text-[11px] text-slate-400">
-                Автоматичний моніторинг спайків ACWR, падіння відновлення WHOOP та зон росту PHV
+                Єдиний моніторинг ACWR, HRV/RHR бейслайну, тренду ВАШ, велнесу та PHV · Орієнтовна оцінка, не медичний прогноз
               </p>
             </div>
           </div>
@@ -154,8 +165,12 @@ export default function RiskAlertsCenter({
                     <span className="text-base">
                       {alert.type === "acwr" && "⏱️"}
                       {alert.type === "wearable" && "⌚"}
-                      {alert.type === "phv" && "📈"}
+                      {alert.type === "phv" && "📏"}
                       {alert.type === "pain" && "🩹"}
+                      {alert.type === "vas_trend" && "📈"}
+                      {alert.type === "wellness" && "🔋"}
+                      {alert.type === "rpe_discrepancy" && "⚖️"}
+                      {alert.type === "composite_risk" && "🔥"}
                       {alert.type === "hydration" && "💧"}
                       {alert.type === "overdue" && "⚠️"}
                       {alert.type === "pharmacy" && "💊"}

@@ -65,11 +65,19 @@ test("Wave 3.2: heavy pages and loaders optimize queries, use React.cache, and e
   );
 
   const riskAlertsSrc = readWorkspaceFile("src/lib/get-risk-alerts.ts");
-  assert.match(riskAlertsSrc, /activeInjuredPlayerIds\.has\(/);
-  assert.match(riskAlertsSrc, /getClubDate\("Europe\/Kyiv"\)/);
+  assert.match(riskAlertsSrc, /computeClubInjuryRisks/);
   assert.ok(
     riskAlertsSrc.includes('.eq("club_id", user.clubId)'),
-    "get-risk-alerts.ts must filter maturation_assessments by club_id"
+    "get-risk-alerts.ts must filter players by club_id"
+  );
+
+  const riskServerSrc = readWorkspaceFile("src/lib/injury-risk-server.ts");
+  assert.match(riskServerSrc, /Promise\.all/);
+  assert.match(riskServerSrc, /getClubDate\(timezone\)/);
+  assert.match(riskServerSrc, /maturationByPlayer/);
+  assert.ok(
+    riskServerSrc.includes('.eq("club_id", params.clubId)'),
+    "injury-risk-server.ts must filter maturation_assessments and injuries by club_id"
   );
 
   const billingSrc = readWorkspaceFile("src/actions/billing-actions.ts");

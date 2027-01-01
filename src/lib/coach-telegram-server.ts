@@ -32,6 +32,17 @@ import {
   type DoctorExamVasPoint,
 } from "@/lib/coach-restrictions";
 import { loadActiveCoachRestrictionsMap } from "@/actions/coach-restrictions-action";
+import {
+  computeClubInjuryRisks,
+  persistDailyRiskSnapshotsInternal,
+} from "@/lib/injury-risk-server";
+import {
+  buildMedicalRiskMorningDigest,
+  prepareMedicalDigestAiPrompt,
+} from "@/lib/medical-risk-digest";
+import { getPlayersConsentStatusBatch } from "@/lib/consents";
+import { callAI } from "@/lib/ai";
+import { getClubAIConfig, resolveCallAIOverrides } from "@/lib/ai/club-ai-config";
 
 async function loadTeamMorningDigest(
   supabase: ReturnType<typeof createAdminClient>,
@@ -430,7 +441,9 @@ export async function sendCoachMorningDigestInternal(params: {
 }
 
 /**
- * Надсилає ранковий звіт стану команд у закритий медичний Telegram-чат лікаря клубу.
+ * Надсилає окремий ранковий риск-дайджест у закритий медичний Telegram-чат лікаря клубу.
+ * Використовує єдиний рушій ризику (ACWR, wearables HRV/RHR, тренд ВАШ, велнес Z-score, PHV, RPE),
+ * кешує щоденні знімки в БД та за налаштуванням додає знеособлене ШІ-резюме.
  */
 export async function sendClubMedicalMorningDigestInternal(params: {
   clubId: string;
@@ -439,20 +452,120 @@ export async function sendClubMedicalMorningDigestInternal(params: {
   deliveredKeys?: Set<string>;
 }) {
   try {
-    const { botToken, medicalChatId } = await getClubMedicalTelegramConfig(params.clubId);
+    const {
+      botToken,
+      medicalChatId,
+      medicalDigestAiSummaryEnabled,
+    } = await getClubMedicalTelegramConfig(params.clubId);
     if (!botToken || !medicalChatId) {
       return { success: true, sentCount: 0, skipped: true };
     }
 
-    const supabase = createAdminClient();
+    const dedupKey = `${params.clubId}:medical_risk_digest:${medicalChatId.trim()}`;
+    if (params.deliveredKeys?.has(dedupKey)) {
+      return { success: true, sentCount: 0, skipped: true };
+    }
+
     const timezone = await getClubTimezone(params.clubId);
     const dateStr = params.targetDate || getClubDate(timezone);
 
-    const { data: teams } = await supabase
-      .from("teams")
-      .select("id, name")
-      .eq("club_id", params.clubId)
-      .order("name", { ascending: true });
+    const riskResult = await computeClubInjuryRisks({
+      clubId: params.clubId,
+      targetDate: dateStr,
+    });
+
+    if (riskResult.assessments.length === 0) {
+      return { success: true, sentCount: 0, skipped: true };
+    }
+
+    // Опціональне ШІ-резюме (лише якщо ввімкнено в налаштуваннях клубу та є гравці у зоні ризику)
+    let aiSummaryText: string | null = null;
+    const atRisk = riskResult.assessments.filter(
+      (a) => a.riskLevel === "high" || a.riskLevel === "moderate"
+    );
+
+    if (medicalDigestAiSummaryEnabled && atRisk.length > 0) {
+      try {
+        const consentMap = await getPlayersConsentStatusBatch({
+          playerIds: atRisk.map((a) => a.playerId),
+          clubId: params.clubId,
+          scope: "ai_processing",
+        });
+        const allowedAiPlayerIds = new Set<string>();
+        for (const [pid, state] of consentMap.entries()) {
+          if (state.allowed) allowedAiPlayerIds.add(pid);
+        }
+
+        const prepared = prepareMedicalDigestAiPrompt({
+          assessments: riskResult.assessments,
+          allowedAiPlayerIds,
+          clubName: riskResult.clubName,
+          dateStr,
+        });
+
+        if (prepared) {
+          const clubAiConfig = await getClubAIConfig(params.clubId);
+          const aiOverrides = resolveCallAIOverrides(clubAiConfig);
+          const aiRes = await callAI({
+            prompt: prepared.prompt,
+            system: prepared.system,
+            provider: aiOverrides.provider,
+            model: aiOverrides.model,
+            maxTokens: 600,
+            thinkingLevel: "low",
+          });
+          if (aiRes.text && aiRes.text.trim()) {
+            aiSummaryText = prepared.anonymizer.restoreText(aiRes.text.trim());
+          }
+        }
+      } catch (aiErr: any) {
+        console.warn(
+          "[sendClubMedicalMorningDigestInternal] AI summary skipped:",
+          aiErr?.message || aiErr
+        );
+      }
+    }
+
+    // Зберігаємо щоденні знімки ризику в БД (fail-safe)
+    await persistDailyRiskSnapshotsInternal({
+      clubId: params.clubId,
+      snapshotDate: dateStr,
+      assessments: riskResult.assessments,
+      aiSummary: aiSummaryText,
+    });
+
+    const activeInjuriesCount = riskResult.activeInjuries.filter(
+      (i) => i.status === "active"
+    ).length;
+    const rehabCount = riskResult.activeInjuries.filter(
+      (i) => i.status === "rehabilitation"
+    ).length;
+
+    const assessmentById = new Map(
+      riskResult.assessments.map((a) => [a.playerId, a])
+    );
+    const todayMs = Date.parse(`${dateStr}T00:00:00Z`);
+    const overdueRtpItems = riskResult.activeInjuries
+      .filter((i) => i.expected_return_date && i.expected_return_date < dateStr)
+      .map((i) => {
+        const pl = assessmentById.get(i.player_id);
+        const expMs = Date.parse(`${i.expected_return_date}T00:00:00Z`);
+        return {
+          playerName: pl?.playerName || "Гравець",
+          teamName: pl?.teamName || "Команда",
+          daysOver: Math.max(1, Math.floor((todayMs - expMs) / 86400000)),
+        };
+      });
+
+    const { messages } = buildMedicalRiskMorningDigest({
+      clubName: riskResult.clubName,
+      dateStr,
+      assessments: riskResult.assessments,
+      activeInjuriesCount,
+      rehabCount,
+      overdueRtpItems,
+      aiSummaryText,
+    });
 
     let replyMarkup:
       | { inline_keyboard: Array<Array<{ text: string; url: string }>> }
@@ -462,12 +575,17 @@ export async function sendClubMedicalMorningDigestInternal(params: {
       try {
         const parsed = new URL(params.appUrl);
         if (parsed.hostname !== "localhost" && parsed.hostname !== "127.0.0.1") {
+          const baseApp = params.appUrl.replace(/\/+$/, "");
           replyMarkup = {
             inline_keyboard: [
               [
                 {
                   text: "📊 Відкрити Готовність",
-                  url: `${params.appUrl.replace(/\/+$/, "")}/team/readiness`,
+                  url: `${baseApp}/team/readiness`,
+                },
+                {
+                  text: "⏱️ Навантаження (ACWR)",
+                  url: `${baseApp}/workload`,
                 },
               ],
             ],
@@ -478,39 +596,28 @@ export async function sendClubMedicalMorningDigestInternal(params: {
 
     let sentCount = 0;
 
-    for (const team of teams || []) {
-      const dedupKey = `${params.clubId}:${team.id}:${medicalChatId.trim()}`;
-      if (params.deliveredKeys?.has(dedupKey)) {
-        continue;
-      }
-
-      const { teamPlayers, htmlMessage } = await loadTeamMorningDigest(supabase, {
-        clubId: params.clubId,
-        team,
-        dateStr,
-      });
-
-      if (teamPlayers.length === 0) {
-        continue;
-      }
-
+    for (let idx = 0; idx < messages.length; idx++) {
+      const isLast = idx === messages.length - 1;
       const res = await fetch(`https://api.telegram.org/bot${botToken}/sendMessage`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           chat_id: medicalChatId,
-          text: htmlMessage,
+          text: messages[idx],
           parse_mode: "HTML",
-          ...(replyMarkup ? { reply_markup: replyMarkup } : {}),
+          ...(isLast && replyMarkup ? { reply_markup: replyMarkup } : {}),
         }),
         signal: AbortSignal.timeout(15000),
       });
 
       const data = await res.json().catch(() => null);
       if (res.ok && data?.ok) {
-        params.deliveredKeys?.add(dedupKey);
         sentCount++;
       }
+    }
+
+    if (sentCount > 0) {
+      params.deliveredKeys?.add(dedupKey);
     }
 
     return { success: true, sentCount };

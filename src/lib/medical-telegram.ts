@@ -27,6 +27,7 @@ export interface ClubMedicalTelegramConfig {
   doctorTelegramUrl: string | null;
   doctorPhone: string | null;
   doctorName: string | null;
+  medicalDigestAiSummaryEnabled: boolean;
 }
 
 /**
@@ -99,6 +100,7 @@ export async function getClubMedicalTelegramConfig(
   let doctorTelegramRaw = "";
   let doctorPhoneRaw = "";
   let doctorName: string | null = null;
+  let medicalDigestAiSummaryEnabled = false;
 
   try {
     const supabase = createAdminClient();
@@ -125,6 +127,9 @@ export async function getClubMedicalTelegramConfig(
       typeof rawDocName === "string" && rawDocName.trim().length > 0
         ? rawDocName.trim()
         : null;
+    medicalDigestAiSummaryEnabled = Boolean(
+      tg.medical_digest_ai_summary_enabled
+    );
   } catch (err) {
     console.error("[medical-telegram] Failed to load club medical Telegram config:", err);
   }
@@ -143,6 +148,7 @@ export async function getClubMedicalTelegramConfig(
     doctorTelegramUrl,
     doctorPhone,
     doctorName,
+    medicalDigestAiSummaryEnabled,
   };
 }
 
