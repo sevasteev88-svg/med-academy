@@ -14,6 +14,14 @@ import { memoryCoachBindings } from "@/lib/coach-telegram-state";
 import type { PreSeasonScreening } from "@/types/screening";
 import type { RtpPhaseLog } from "@/types/rtp";
 import type { TrainingSessionType, RpeScore } from "@/types/workload";
+import {
+  computeDoctorExamVasProgress,
+  formatRestrictionTagsUa,
+  formatShortRestrictionDate,
+  formatVasProgressLabel,
+  type DoctorExamVasPoint,
+} from "@/lib/coach-restrictions";
+import { loadActiveCoachRestrictionsMap } from "@/actions/coach-restrictions-action";
 
 export const dynamic = "force-dynamic";
 
@@ -205,19 +213,37 @@ export async function GET(req: NextRequest) {
     teamsQuery = teamsQuery.in("id", auth.teamIds);
   }
 
-  let playersQuery = supabase
-    .from("players")
-    .select(`
-      id, first_name, last_name, position, date_of_birth, team_id, club_id, archived_at,
-      teams ( id, name, category, sort_order ),
-      injuries ( id, status, injury_type, location, vas_score, date_of_injury, expected_return_date, description )
-    `)
-    .eq("club_id", auth.clubId)
-    .is("archived_at", null);
+  const loadPlayersForTg = async () => {
+    const buildQuery = (withNewCols: boolean) => {
+      const injCols = withNewCols
+        ? "id, status, case_category, injury_type, location, side, vas_score, initial_vas_score, date_of_injury, expected_return_date, osiics_code"
+        : "id, status, injury_type, location, side, vas_score, date_of_injury, expected_return_date, osiics_code";
+      let q = supabase
+        .from("players")
+        .select(`
+          id, first_name, last_name, position, date_of_birth, team_id, club_id, archived_at,
+          teams ( id, name, category, sort_order ),
+          injuries ( ${injCols} )
+        `)
+        .eq("club_id", auth.clubId)
+        .is("archived_at", null);
 
-  if (auth.role === "coach" || auth.teamIds.length > 0) {
-    playersQuery = playersQuery.in("team_id", auth.teamIds);
-  }
+      if (auth.role === "coach" || auth.teamIds.length > 0) {
+        q = q.in("team_id", auth.teamIds);
+      }
+      return q;
+    };
+
+    const res = await buildQuery(true);
+    if (
+      res.error &&
+      (res.error.message?.includes("case_category") ||
+        res.error.message?.includes("initial_vas_score"))
+    ) {
+      return buildQuery(false);
+    }
+    return res;
+  };
 
   const screeningsQuery = supabase
     .from("player_screenings")
@@ -226,11 +252,16 @@ export async function GET(req: NextRequest) {
     .order("date", { ascending: false })
     .limit(300);
 
-  const [teamsRes, playersRes, screeningLogsRes, session] = await Promise.all([
+  const [teamsRes, playersRes, screeningLogsRes, session, restrictionsMap] = await Promise.all([
     teamsQuery,
-    playersQuery,
+    loadPlayersForTg(),
     screeningsQuery,
     getCoachSession(auth.coachUserId, auth.chatId),
+    loadActiveCoachRestrictionsMap({
+      clubId: auth.clubId,
+      targetDate: todayStr,
+      forCoach: true,
+    }),
   ]);
 
   const playerInjuryIds = Array.from(
@@ -241,16 +272,37 @@ export async function GET(req: NextRequest) {
     )
   ) as string[];
 
-  const rtpLogsRes =
+  const [rtpLogsRes, examsRes] = await Promise.all([
     playerInjuryIds.length > 0
-      ? await supabase
+      ? supabase
           .from("injury_logs")
           .select("injury_id, note, date, created_at")
           .in("injury_id", playerInjuryIds)
           .like("note", "[RTP_PHASE]%")
           .order("created_at", { ascending: false })
           .limit(300)
-      : { data: [] };
+      : Promise.resolve({ data: [] as any[] }),
+    playerInjuryIds.length > 0
+      ? supabase
+          .from("injury_examinations")
+          .select("injury_id, date, vas_score, created_at")
+          .eq("club_id", auth.clubId)
+          .in("injury_id", playerInjuryIds)
+          .order("date", { ascending: true })
+          .order("created_at", { ascending: true })
+      : Promise.resolve({ data: [] as any[] }),
+  ]);
+
+  const examsByInjury = new Map<string, DoctorExamVasPoint[]>();
+  for (const row of examsRes.data || []) {
+    const list = examsByInjury.get(row.injury_id) || [];
+    list.push({
+      date: row.date,
+      vas_score: row.vas_score,
+      created_at: row.created_at,
+    });
+    examsByInjury.set(row.injury_id, list);
+  }
 
   const latestRtpByInjury: Record<string, Partial<RtpPhaseLog>> = {};
   for (const log of rtpLogsRes.data || []) {
@@ -282,16 +334,28 @@ export async function GET(req: NextRequest) {
   }
 
   const players = (playersRes.data || []).map((p: any) => {
+    const enrichedInjuries = (p.injuries || []).map((inj: any) => ({
+      ...inj,
+      vas_progress: computeDoctorExamVasProgress({
+        initialVasScore: inj.initial_vas_score ?? null,
+        currentInjuryVas: inj.vas_score ?? null,
+        exams: examsByInjury.get(inj.id) || [],
+      }),
+    }));
     const avail = calculatePlayerAvailability(
       {
         ...p,
+        injuries: enrichedInjuries,
         screening: latestScreeningsMap.get(p.id) || null,
+        activeRestriction: restrictionsMap.get(p.id) || null,
       },
       {
         date: todayStr,
         latestRtpByInjury,
       }
     );
+
+    const vasLabel = formatVasProgressLabel(avail.vasProgress);
 
     return {
       id: p.id,
@@ -302,6 +366,14 @@ export async function GET(req: NextRequest) {
       status: avail.status,
       max_minutes: avail.max_minutes,
       restriction_notes: avail.restriction_notes || "",
+      structuredDiagnosis: avail.structuredDiagnosis ?? null,
+      vasLabel,
+      vasDirection: avail.vasProgress?.direction ?? null,
+      restrictionTags: formatRestrictionTagsUa(avail.restrictionTags, { short: true }),
+      coachNote: avail.coachNote ?? null,
+      restrictionValidUntilLabel: avail.activeRestriction
+        ? formatShortRestrictionDate(avail.restrictionValidUntil)
+        : null,
     };
   });
 

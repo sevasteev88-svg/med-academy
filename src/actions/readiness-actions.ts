@@ -49,6 +49,13 @@ import { calculateWearableBaseline } from "@/lib/wearables-baseline";
 import { WEARABLES_DISCLAIMER_TEXT } from "@/lib/wearables-constants";
 import type { WearableEntry, WearableBaselineReport } from "@/types/wearables";
 import { logAudit } from "@/lib/audit";
+import {
+  computeDoctorExamVasProgress,
+  formatCoachStructuredDiagnosis,
+  type DoctorExamVasPoint,
+  type DoctorExamVasProgress,
+} from "@/lib/coach-restrictions";
+import { loadActiveCoachRestrictionsMap } from "@/actions/coach-restrictions-action";
 
 function parseClubReadinessConfig(settings: any): ClubReadinessConfig {
   const stored = settings?.readiness_config;
@@ -652,7 +659,10 @@ function mapSurveyRowToWellnessEntry(s: any, clubId: string): WellnessEntry {
   };
 }
 
-function mapInjuryRowToMedicalCase(row: any): ReadinessMedicalCase {
+function mapInjuryRowToMedicalCase(
+  row: any,
+  vasProgress?: DoctorExamVasProgress | null
+): ReadinessMedicalCase {
   return {
     id: row.id,
     kind: classifyMedicalCaseKind(row),
@@ -664,6 +674,14 @@ function mapInjuryRowToMedicalCase(row: any): ReadinessMedicalCase {
     side: row.side || "bilateral",
     injuryType: row.injury_type || "other",
     osiicsCode: row.osiics_code || null,
+    structuredDiagnosis: formatCoachStructuredDiagnosis({
+      case_category: row.case_category ?? null,
+      injury_type: row.injury_type,
+      location: row.location,
+      side: row.side,
+      osiics_code: row.osiics_code,
+    }),
+    vasProgress: vasProgress ?? null,
   };
 }
 
@@ -883,8 +901,8 @@ export async function getTeamReadinessAction(params?: {
   const minDateStr = past28DateObj.toISOString().split("T")[0];
   const nowIso = new Date().toISOString();
 
-  // 4. Паралельно завантажуємо пристрої, анкети, носимі, підписки, статуси згод та травми (без N+1)
-  const [devicesData, weData, wsData, wEntries, subsData, consentStatusMap, injuriesData] = await Promise.all([
+  // 4. Паралельно завантажуємо пристрої, анкети, носимі, підписки, статуси згод, травми та обмеження
+  const [devicesData, weData, wsData, wEntries, subsData, consentStatusMap, injuriesData, restrictionsMap] = await Promise.all([
     (async () => {
       try {
         const { data } = await supabase
@@ -961,20 +979,43 @@ export async function getTeamReadinessAction(params?: {
     }),
     (async () => {
       try {
-        const { data } = await supabase
+        const res = await supabase
           .from("injuries")
           .select(
-            "id, player_id, status, date_of_injury, actual_return_date, expected_return_date, location, side, injury_type, osiics_code"
+            "id, player_id, status, case_category, date_of_injury, actual_return_date, expected_return_date, location, side, injury_type, osiics_code, vas_score, initial_vas_score"
           )
           .eq("club_id", clubId)
           .in("player_id", playerIds)
           .or(`status.in.(active,rehabilitation),actual_return_date.gte.${minDateStr}`)
           .order("date_of_injury", { ascending: false });
-        return data ?? [];
+
+        if (
+          res.error &&
+          (res.error.message?.includes("case_category") ||
+            res.error.message?.includes("initial_vas_score"))
+        ) {
+          const fb = await supabase
+            .from("injuries")
+            .select(
+              "id, player_id, status, date_of_injury, actual_return_date, expected_return_date, location, side, injury_type, osiics_code, vas_score"
+            )
+            .eq("club_id", clubId)
+            .in("player_id", playerIds)
+            .or(`status.in.(active,rehabilitation),actual_return_date.gte.${minDateStr}`)
+            .order("date_of_injury", { ascending: false });
+          return fb.data ?? [];
+        }
+        return res.data ?? [];
       } catch {
         return [] as any[];
       }
     })(),
+    loadActiveCoachRestrictionsMap({
+      clubId,
+      playerIds,
+      targetDate: today,
+      forCoach: isCoachUser,
+    }),
   ]);
 
   const activeDevicePlayerIds = new Set<string>(
@@ -1041,10 +1082,47 @@ export async function getTeamReadinessAction(params?: {
     }
   }
 
+  // Завантажуємо клінічні огляди лікаря для відкритих травм (тільки date та vas_score)
+  const openInjuryIds = Array.from(
+    new Set(
+      injuriesData
+        .filter((r: any) => r.status === "active" || r.status === "rehabilitation")
+        .map((r: any) => r.id)
+        .filter(Boolean)
+    )
+  ) as string[];
+
+  const examsByInjury = new Map<string, DoctorExamVasPoint[]>();
+  if (openInjuryIds.length > 0) {
+    try {
+      const { data: exData } = await supabase
+        .from("injury_examinations")
+        .select("injury_id, date, vas_score, created_at")
+        .eq("club_id", clubId)
+        .in("injury_id", openInjuryIds)
+        .order("date", { ascending: true })
+        .order("created_at", { ascending: true });
+      for (const row of exData || []) {
+        const list = examsByInjury.get(row.injury_id) || [];
+        list.push({
+          date: row.date,
+          vas_score: row.vas_score,
+          created_at: row.created_at,
+        });
+        examsByInjury.set(row.injury_id, list);
+      }
+    } catch {}
+  }
+
   // Групуємо травми / лікарняні по player_id
   const medicalCasesByPlayer = new Map<string, ReadinessMedicalCase[]>();
   for (const row of injuriesData) {
-    const mc = mapInjuryRowToMedicalCase(row);
+    const vasProgress = computeDoctorExamVasProgress({
+      initialVasScore: row.initial_vas_score ?? null,
+      currentInjuryVas: row.vas_score ?? null,
+      exams: examsByInjury.get(row.id) || [],
+    });
+    const mc = mapInjuryRowToMedicalCase(row, vasProgress);
     const list = medicalCasesByPlayer.get(row.player_id) || [];
     list.push(mc);
     medicalCasesByPlayer.set(row.player_id, list);
@@ -1112,6 +1190,7 @@ export async function getTeamReadinessAction(params?: {
       },
       wearablesReport: pWearablesReport,
       manualOverride: clubOverrides[`${p.id}_${today}`] || null,
+      activeRestriction: restrictionsMap.get(p.id) || null,
       medicalCases: medicalCasesByPlayer.get(p.id) || [],
     });
 
@@ -1278,7 +1357,7 @@ export async function getPlayerReadinessDayAction(input: {
       mergedEntry = mergedEntry ? mergeRichWellnessFields(mergedEntry, storedEntry) : storedEntry;
     }
 
-    const medicalCases = injuriesRes.map(mapInjuryRowToMedicalCase);
+    const medicalCases = injuriesRes.map((r) => mapInjuryRowToMedicalCase(r));
     const clubAck = clubAcknowledgements[`${input.playerId}_${targetDate}`];
 
     let point: ReadinessTrendPoint;
@@ -1500,7 +1579,7 @@ export async function getPlayerWellnessCalendarMonthAction(input: {
       }
     }
 
-    const medicalCases = injuriesData.map(mapInjuryRowToMedicalCase);
+    const medicalCases = injuriesData.map((r) => mapInjuryRowToMedicalCase(r));
     const days: Record<
       string,
       {

@@ -74,6 +74,11 @@ export default async function CoachBriefingPage() {
     restriction_notes: p.restriction_notes,
     max_minutes: p.max_minutes,
     injury_summary: p.injury_summary,
+    structuredDiagnosis: p.structuredDiagnosis ?? null,
+    vasProgress: p.vasProgress ?? null,
+    restrictionTags: p.restrictionTags ?? [],
+    coachNote: p.coachNote ?? null,
+    restrictionValidUntil: p.restrictionValidUntil ?? null,
     rsvp: briefingRsvpsRes.byPlayerId[p.id] || null,
   }));
 

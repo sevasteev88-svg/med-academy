@@ -27,40 +27,58 @@ export default async function AvailabilityPage() {
   }
 
   const [teamsRes, availabilityReport] = await Promise.all([
-    supabase
-      .from("teams")
-      .select(`
-        id,
-        name,
-        category,
-        sort_order,
-        players (
-          id,
-          first_name,
-          last_name,
-          position,
-          archived_at,
-          injuries (
+    isCoach
+      ? supabase
+          .from("teams")
+          .select(`
             id,
-            status,
-            vas_score,
-            location,
-            injury_type,
-            osiics_code,
-            date_of_injury,
-            expected_return_date,
-            description
-          ),
-          maturation_assessments (
-            risk_zone,
-            growth_phase,
-            consensus_offset,
-            created_at
-          )
-        )
-      `)
-      .eq("club_id", user?.clubId || DEFAULT_CLUB_ID)
-      .order("sort_order", { ascending: true }),
+            name,
+            category,
+            sort_order,
+            players (
+              id,
+              first_name,
+              last_name,
+              position,
+              archived_at
+            )
+          `)
+          .eq("club_id", user?.clubId || DEFAULT_CLUB_ID)
+          .order("sort_order", { ascending: true })
+      : supabase
+          .from("teams")
+          .select(`
+            id,
+            name,
+            category,
+            sort_order,
+            players (
+              id,
+              first_name,
+              last_name,
+              position,
+              archived_at,
+              injuries (
+                id,
+                status,
+                vas_score,
+                location,
+                injury_type,
+                osiics_code,
+                date_of_injury,
+                expected_return_date,
+                description
+              ),
+              maturation_assessments (
+                risk_zone,
+                growth_phase,
+                consensus_offset,
+                created_at
+              )
+            )
+          `)
+          .eq("club_id", user?.clubId || DEFAULT_CLUB_ID)
+          .order("sort_order", { ascending: true }),
     getPlayerAvailability(user?.clubId),
   ]);
 
@@ -82,11 +100,18 @@ export default async function AvailabilityPage() {
         const avail = availabilityMap.get(p.id);
         return {
           ...p,
+          injuries: isCoach ? (avail?.injuries ?? []) : (p.injuries ?? []),
+          maturation_assessments: isCoach ? [] : (p.maturation_assessments ?? []),
           status: avail?.status ?? "available",
           legacyStatus: avail?.legacyStatus ?? "ok",
           max_minutes: avail?.max_minutes ?? 90,
           restriction_notes: avail?.restriction_notes ?? "",
           injury_summary: avail?.injury_summary ?? "",
+          structuredDiagnosis: avail?.structuredDiagnosis ?? null,
+          vasProgress: avail?.vasProgress ?? null,
+          restrictionTags: avail?.restrictionTags ?? [],
+          coachNote: avail?.coachNote ?? null,
+          restrictionValidUntil: avail?.restrictionValidUntil ?? null,
           hasValidScreening: avail?.hasValidScreening ?? false,
         };
       }),

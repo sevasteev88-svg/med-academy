@@ -37,12 +37,27 @@ export async function addExaminationAction(
 
   if (!injuryId || !date) return { error: "Заповніть обов'язкові поля" };
 
-  const { data: injuryCheck } = await supabase
-    .from("injuries")
-    .select("id, player_id, date_of_injury, status, actual_return_date")
-    .eq("id", injuryId)
-    .eq("club_id", auth.user.clubId)
-    .maybeSingle();
+  let injuryCheck: any = null;
+  {
+    const res = await supabase
+      .from("injuries")
+      .select("id, player_id, date_of_injury, status, actual_return_date, vas_score, initial_vas_score")
+      .eq("id", injuryId)
+      .eq("club_id", auth.user.clubId)
+      .maybeSingle();
+
+    if (res.error && res.error.message?.includes("initial_vas_score")) {
+      const fb = await supabase
+        .from("injuries")
+        .select("id, player_id, date_of_injury, status, actual_return_date, vas_score")
+        .eq("id", injuryId)
+        .eq("club_id", auth.user.clubId)
+        .maybeSingle();
+      injuryCheck = fb.data;
+    } else {
+      injuryCheck = res.data;
+    }
+  }
 
   if (!injuryCheck) {
     return { error: "Травму не знайдено або доступ заборонено" };
@@ -85,8 +100,15 @@ export async function addExaminationAction(
 
   if (examErr) return { error: examErr.message };
 
-  // 2. Оновлюємо травму: поточний ВАШ, статус, дата повернення
+  // 2. Оновлюємо травму: поточний ВАШ, початковий ВАШ (якщо ще не зафіксовано), статус, дата повернення
   const injuryUpdate: Record<string, unknown> = {};
+  if (
+    injuryCheck.initial_vas_score === null &&
+    injuryCheck.vas_score !== null &&
+    injuryCheck.vas_score !== undefined
+  ) {
+    injuryUpdate.initial_vas_score = injuryCheck.vas_score;
+  }
   if (
     shouldUpdateInjuryLatestVas({
       examDate: date,
@@ -110,11 +132,22 @@ export async function addExaminationAction(
   }
 
   if (Object.keys(injuryUpdate).length > 0) {
-    await supabase
+    const { error: updErr } = await supabase
       .from("injuries")
       .update(injuryUpdate)
       .eq("id", injuryId)
       .eq("club_id", auth.user.clubId);
+
+    if (updErr && updErr.message?.includes("initial_vas_score")) {
+      const { initial_vas_score: _omit, ...fallbackUpd } = injuryUpdate;
+      if (Object.keys(fallbackUpd).length > 0) {
+        await supabase
+          .from("injuries")
+          .update(fallbackUpd)
+          .eq("id", injuryId)
+          .eq("club_id", auth.user.clubId);
+      }
+    }
   }
 
   await logAudit({
@@ -134,6 +167,9 @@ export async function addExaminationAction(
   revalidatePath("/injuries");
   revalidatePath("/exams/upcoming");
   revalidatePath("/exams/new");
+  revalidatePath("/coach-briefing");
+  revalidatePath("/availability");
+  revalidatePath("/team/readiness");
   revalidatePath("/");
   return { success: true };
 }

@@ -32,6 +32,7 @@ import {
   DEFAULT_DOCTOR_PHONE,
   DEFAULT_DOCTOR_TG_URL,
 } from "@/types/telegram";
+import DoctorCoachRestrictionForm from "@/components/coach/DoctorCoachRestrictionForm";
 
 export const PAIN_SYMPTOM_MAP_UA: Record<string, string> = {
   sharp_movement: "⚡ Різкий при русі",
@@ -1992,6 +1993,26 @@ export function DoctorPlayerReadinessModal({
             </div>
           )}
         </div>
+
+        {/* ОБМЕЖЕННЯ ТА ІНСТРУКЦІЯ ДЛЯ ТРЕНЕРА (ТІЛЬКИ DOCTOR/ADMIN) */}
+        {isDoctorOrAdmin && isSelectedToday && (
+          <DoctorCoachRestrictionForm
+            playerId={player.playerId}
+            injuryId={
+              (player.medicalCases || []).find(
+                (c) => c.status === "active" || c.status === "rehabilitation"
+              )?.id || null
+            }
+            initialRestriction={player.activeRestriction}
+            defaultStatus={
+              player.status === "red"
+                ? "red"
+                : player.status === "yellow"
+                  ? "yellow"
+                  : "yellow"
+            }
+          />
+        )}
 
         {/* РУЧНА КОРЕКЦІЯ СВІТЛОФОРА ЛІКАРЕМ (ТІЛЬКИ DOCTOR/ADMIN) */}
         {isDoctorOrAdmin && isSelectedToday && (

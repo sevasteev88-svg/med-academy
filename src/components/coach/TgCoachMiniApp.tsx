@@ -12,6 +12,12 @@ type MiniPlayer = {
   status: "available" | "restricted" | "unavailable";
   max_minutes: number;
   restriction_notes: string;
+  structuredDiagnosis?: string | null;
+  vasLabel?: string | null;
+  vasDirection?: "down" | "flat" | "up" | "single" | "none" | null;
+  restrictionTags?: string[];
+  coachNote?: string | null;
+  restrictionValidUntilLabel?: string | null;
 };
 
 type MiniTeam = {
@@ -300,12 +306,49 @@ export default function TgCoachMiniApp() {
                         className={`p-3 rounded-2xl border ${badge.cls} flex items-center justify-between gap-3`}
                       >
                         <div className="min-w-0">
-                          <div className="flex items-center gap-2">
+                          <div className="flex flex-wrap items-center gap-1.5">
                             <span>{badge.dot}</span>
                             <span className="font-semibold text-sm text-white truncate">{p.fullName}</span>
+                            {p.vasLabel && (
+                              <span
+                                className={`text-[10px] font-mono font-bold px-1.5 py-0.5 rounded ${
+                                  p.vasDirection === "down"
+                                    ? "bg-emerald-500/20 text-emerald-300"
+                                    : p.vasDirection === "up"
+                                      ? "bg-rose-500/20 text-rose-300"
+                                      : "bg-slate-800 text-slate-200"
+                                }`}
+                              >
+                                {p.vasLabel}
+                              </span>
+                            )}
                           </div>
-                          {p.restriction_notes && (
-                            <p className="text-[11px] text-amber-200/80 mt-0.5 pl-6">{p.restriction_notes}</p>
+                          {p.structuredDiagnosis && (
+                            <p className="text-[11px] text-slate-300 mt-0.5 pl-6">
+                              🩺 {p.structuredDiagnosis}
+                            </p>
+                          )}
+                          {p.restrictionTags && p.restrictionTags.length > 0 && (
+                            <div className="flex flex-wrap items-center gap-1 mt-1 pl-6">
+                              {p.restrictionTags.map((tag) => (
+                                <span
+                                  key={tag}
+                                  className="px-1.5 py-0.5 rounded bg-amber-500/20 border border-amber-500/35 text-[10px] font-semibold text-amber-100"
+                                >
+                                  {tag}
+                                </span>
+                              ))}
+                              {p.restrictionValidUntilLabel && (
+                                <span className="text-[10px] font-mono text-slate-400">
+                                  ({p.restrictionValidUntilLabel})
+                                </span>
+                              )}
+                            </div>
+                          )}
+                          {(p.coachNote || p.restriction_notes) && (
+                            <p className="text-[11px] text-amber-200/80 mt-0.5 pl-6">
+                              {p.coachNote || p.restriction_notes}
+                            </p>
                           )}
                         </div>
                         <span className="text-[11px] font-medium text-slate-300 shrink-0">{badge.label}</span>

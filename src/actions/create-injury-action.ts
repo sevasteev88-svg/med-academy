@@ -119,6 +119,7 @@ async function insertInjury(input: CreateInjuryInput) {
     mechanism: input.mechanism,
     date_of_injury: input.dateOfInjury,
     vas_score: input.vasScore ?? null,
+    initial_vas_score: input.vasScore ?? null,
     expected_return_date: input.expectedReturnDate ?? null,
     description: finalDescription || null,
     osiics_code: input.osiicsCode?.trim() || (resolvedCategory === "illness" ? "INFC" : null),
@@ -137,8 +138,18 @@ async function insertInjury(input: CreateInjuryInput) {
     .select()
     .single();
 
-  if (error && error.message?.includes("case_category")) {
-    const { case_category: _omit, ...fallbackPayload } = insertPayload;
+  if (
+    error &&
+    (error.message?.includes("case_category") ||
+      error.message?.includes("initial_vas_score"))
+  ) {
+    const fallbackPayload: Record<string, unknown> = { ...insertPayload };
+    if (error.message?.includes("case_category")) {
+      delete fallbackPayload.case_category;
+    }
+    if (error.message?.includes("initial_vas_score")) {
+      delete fallbackPayload.initial_vas_score;
+    }
     const retryRes = await supabase
       .from("injuries")
       .insert(fallbackPayload)

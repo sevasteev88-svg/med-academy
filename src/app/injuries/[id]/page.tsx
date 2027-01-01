@@ -24,6 +24,8 @@ import { InjuryAttachmentsSection } from "@/components/injuries/InjuryAttachment
 import type { InjuryAttachment } from "@/types/injury-attachment";
 import { hasConsent } from "@/lib/consents";
 import InjuryStatusActions from "@/components/injuries/InjuryStatusActions";
+import DoctorCoachRestrictionForm from "@/components/coach/DoctorCoachRestrictionForm";
+import { getPlayerActiveCoachRestrictionAction } from "@/actions/coach-restrictions-action";
 
 type Props = { params: Promise<{ id: string }> };
 
@@ -117,13 +119,18 @@ export default async function InjuryDetailPage({ params }: Props) {
   const { data: injury } = injuryRes;
   if (!injury) notFound();
 
-  const { data: latestAnthro } = await supabase
-    .from("anthropometry_logs")
-    .select("weight")
-    .eq("player_id", injury.player_id)
-    .order("date", { ascending: false })
-    .limit(1)
-    .maybeSingle();
+  const [{ data: latestAnthro }, activeRestrictionRes] = await Promise.all([
+    supabase
+      .from("anthropometry_logs")
+      .select("weight")
+      .eq("player_id", injury.player_id)
+      .order("date", { ascending: false })
+      .limit(1)
+      .maybeSingle(),
+    canDelete && injury.status !== "closed"
+      ? getPlayerActiveCoachRestrictionAction(injury.player_id)
+      : Promise.resolve({ restriction: null }),
+  ]);
 
   const playerWeightKg = latestAnthro?.weight ? Number(latestAnthro.weight) : null;
 
@@ -331,6 +338,16 @@ export default async function InjuryDetailPage({ params }: Props) {
             <div className="text-xs text-slate-400 uppercase tracking-wider font-semibold mt-1">клінічних оглядів</div>
           </div>
         </div>
+
+        {/* Обмеження для тренера (видимі тренеру у брифінгу, світлофорі та Telegram) */}
+        {canDelete && injury.status !== "closed" && (
+          <DoctorCoachRestrictionForm
+            playerId={injury.player_id}
+            injuryId={injury.id}
+            initialRestriction={activeRestrictionRes.restriction}
+            defaultStatus={injury.status === "rehabilitation" ? "yellow" : "red"}
+          />
+        )}
 
         {/* Класифікація (клієнтська секція) */}
         <div>

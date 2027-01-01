@@ -1,10 +1,15 @@
 import { cache } from "react";
-import { createClient } from "@/utils/supabase/server";
+import { createAdminClient } from "@/utils/supabase/admin";
 import { getClubDate } from "@/lib/club-timezone";
 import {
   type PreSeasonScreening,
 } from "../types/screening.ts";
 import type { RtpPhaseLog } from "../types/rtp.ts";
+import {
+  computeDoctorExamVasProgress,
+  type DoctorExamVasPoint,
+} from "./coach-restrictions";
+import { loadActiveCoachRestrictionsMap } from "@/actions/coach-restrictions-action";
 import {
   calculatePlayerAvailability,
   type ClubAvailabilityReport,
@@ -20,45 +25,55 @@ export * from "./availability-rules";
 
 const getPlayerAvailabilityCached = cache(
   async (clubId: string | null, dateStr: string): Promise<ClubAvailabilityReport> => {
-    const supabase = await createClient();
+    const supabase = createAdminClient();
     const targetDate = new Date(dateStr);
 
-    // 1. Завантажуємо неархівних гравців та команди
-    let playersQuery = supabase
-      .from("players")
-      .select(`
-        id,
-        first_name,
-        last_name,
-        position,
-        date_of_birth,
-        team_id,
-        club_id,
-        archived_at,
-        teams (
-          id,
-          name,
-          category,
-          sort_order
-        ),
-        injuries (
-          id,
-          status,
-          injury_type,
-          location,
-          vas_score,
-          date_of_injury,
-          expected_return_date,
-          description
-        )
-      `)
-      .is("archived_at", null);
+    // 1. Завантажуємо неархівних гравців, команди та безпечний зріз відкритих травм
+    // (використовуємо adminClient виключно в межах clubId, щоб тренер також бачив структурований статус і ВАШ,
+    //  при цьому description, нотатки оглядів та препарати ніколи не передаються далі)
+    const loadPlayersWithInjuries = async () => {
+      const buildQuery = (withNewCols: boolean) => {
+        const injCols = withNewCols
+          ? "id, status, case_category, injury_type, location, side, vas_score, initial_vas_score, osiics_code, date_of_injury, expected_return_date"
+          : "id, status, injury_type, location, side, vas_score, osiics_code, date_of_injury, expected_return_date";
+        let q = supabase
+          .from("players")
+          .select(`
+            id,
+            first_name,
+            last_name,
+            position,
+            date_of_birth,
+            team_id,
+            club_id,
+            archived_at,
+            teams (
+              id,
+              name,
+              category,
+              sort_order
+            ),
+            injuries (
+              ${injCols}
+            )
+          `)
+          .is("archived_at", null);
+        if (clubId) q = q.eq("club_id", clubId);
+        return q;
+      };
 
-    if (clubId) {
-      playersQuery = playersQuery.eq("club_id", clubId);
-    }
+      const res = await buildQuery(true);
+      if (
+        res.error &&
+        (res.error.message?.includes("case_category") ||
+          res.error.message?.includes("initial_vas_score"))
+      ) {
+        return buildQuery(false);
+      }
+      return res;
+    };
 
-    // 2. Паралельно отримуємо логи RTP та скринінгів (зі скоупом club_id)
+    // 2. Паралельно отримуємо логи RTP, скринінги, струси та активні обмеження лікаря
     let rtpQuery = supabase
       .from("injury_logs")
       .select("injury_id, note, date, created_at")
@@ -97,14 +112,59 @@ const getPlayerAvailabilityCached = cache(
       }
     })();
 
-    const [playersRes, rtpLogsRes, screeningLogsRes, concussionCasesData] = await Promise.all([
-      playersQuery,
-      rtpQuery,
-      screeningsQuery,
-      concussionPromise,
-    ]);
+    const restrictionsPromise = clubId
+      ? loadActiveCoachRestrictionsMap({
+          clubId,
+          targetDate: dateStr,
+          forCoach: true,
+        })
+      : Promise.resolve(new Map());
+
+    const [playersRes, rtpLogsRes, screeningLogsRes, concussionCasesData, restrictionsMap] =
+      await Promise.all([
+        loadPlayersWithInjuries(),
+        rtpQuery,
+        screeningsQuery,
+        concussionPromise,
+        restrictionsPromise,
+      ]);
 
     const rawPlayers = playersRes.data || [];
+
+    // 2.1 Довантажуємо клінічні огляди лікаря для відкритих травм (тільки date та vas_score)
+    const openInjuryIds = Array.from(
+      new Set(
+        rawPlayers.flatMap((p: any) =>
+          (p.injuries || [])
+            .filter((i: any) => i.status === "active" || i.status === "rehabilitation")
+            .map((i: any) => i.id)
+            .filter(Boolean)
+        )
+      )
+    ) as string[];
+
+    const examsByInjury = new Map<string, DoctorExamVasPoint[]>();
+    if (openInjuryIds.length > 0) {
+      try {
+        let exQ = supabase
+          .from("injury_examinations")
+          .select("injury_id, date, vas_score, created_at")
+          .in("injury_id", openInjuryIds)
+          .order("date", { ascending: true })
+          .order("created_at", { ascending: true });
+        if (clubId) exQ = exQ.eq("club_id", clubId);
+        const { data: exData } = await exQ;
+        for (const row of exData || []) {
+          const list = examsByInjury.get(row.injury_id) || [];
+          list.push({
+            date: row.date,
+            vas_score: row.vas_score,
+            created_at: row.created_at,
+          });
+          examsByInjury.set(row.injury_id, list);
+        }
+      } catch {}
+    }
 
     // Активні випадки струсу мозку (останній на гравця)
     const activeConcussionMap = new Map<
@@ -159,10 +219,21 @@ const getPlayerAvailabilityCached = cache(
     for (const p of rawPlayers) {
       const screening = latestScreeningsMap.get(p.id) || null;
       const concussionCase = activeConcussionMap.get(p.id) || null;
+      const activeRestriction = restrictionsMap.get(p.id) || null;
+      const enrichedInjuries = ((p as any).injuries || []).map((inj: any) => ({
+        ...inj,
+        vas_progress: computeDoctorExamVasProgress({
+          initialVasScore: inj.initial_vas_score ?? null,
+          currentInjuryVas: inj.vas_score ?? null,
+          exams: examsByInjury.get(inj.id) || [],
+        }),
+      }));
       const availability = calculatePlayerAvailability(
         {
           ...(p as any),
+          injuries: enrichedInjuries,
           screening,
+          activeRestriction,
           concussionCase,
         },
         {

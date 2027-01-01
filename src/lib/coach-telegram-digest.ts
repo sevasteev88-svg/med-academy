@@ -9,6 +9,12 @@ import {
   type ReadinessThresholds,
 } from "./readiness-constants.ts";
 import { normalizeWorkloadSessionRow } from "./workload-session-utils.ts";
+import {
+  formatRestrictionSummaryLine,
+  formatVasProgressLabel,
+  type DoctorExamVasProgress,
+  type PlayerCoachRestriction,
+} from "./coach-restrictions.ts";
 
 export const PAIN_SYMPTOM_LABELS_UA: Record<string, string> = {
   sharp_movement: "різкий при русі",
@@ -77,6 +83,7 @@ export interface DigestMedicalCase {
   expected_return_date?: string | null;
   osiics_code?: string | null;
   description?: string | null; // використовується лише всередині isIllnessCase/formatMedicalCaseLocation, не виводиться тренеру
+  vas_progress?: DoctorExamVasProgress | null;
 }
 
 export interface DigestMedicalGroupItem {
@@ -406,10 +413,12 @@ export function formatMedicalCaseDigestSummary(
           ? "🤒 "
           : "🩹 ";
       const label = `${formatMedicalCaseType(c)} · ${formatMedicalCaseLocation(c)}`;
+      const vasLabel = formatVasProgressLabel(c.vas_progress);
+      const vasSuffix = vasLabel ? ` · ${vasLabel}` : "";
       const days = calcMedicalCaseDays(c.date_of_injury, dateStr);
       const durationSuffix =
         days === 0 ? " (сьогодні)" : days !== null && days > 0 ? ` (${days} дн.)` : "";
-      return `${prefix}${label}${durationSuffix}`;
+      return `${prefix}${label}${vasSuffix}${durationSuffix}`;
     })
     .join("; ");
 }
@@ -472,6 +481,7 @@ export function buildCoachMorningDigest(params: {
   players: DigestPlayerInfo[];
   wellnessMap: Map<string, DigestWellnessRecord>;
   activeInjuriesMap?: Map<string, DigestMedicalCase[]>;
+  restrictionsMap?: Map<string, PlayerCoachRestriction>;
   clubSettings?: Record<string, any> | null;
   yesterdayRpeSummary?: YesterdayTrainingRpeSummary | null;
 }): {
@@ -504,6 +514,10 @@ export function buildCoachMorningDigest(params: {
   for (const p of params.players) {
     const pName = `${p.last_name || ""} ${p.first_name ? p.first_name[0] + "." : ""}`.trim();
     const w = params.wellnessMap.get(p.id);
+    const activeRestriction = params.restrictionsMap?.get(p.id) || null;
+    const restrictionSummary = activeRestriction
+      ? formatRestrictionSummaryLine(activeRestriction)
+      : "";
     const openCases = (params.activeInjuriesMap?.get(p.id) || []).filter(
       (c) => c.status === "active" || c.status === "rehabilitation"
     );
@@ -515,6 +529,9 @@ export function buildCoachMorningDigest(params: {
         ? "active"
         : "rehabilitation";
       let note = formatMedicalCaseDigestSummary(openCases, params.dateStr);
+      if (restrictionSummary) {
+        note += ` · 🛡️ ${restrictionSummary}`;
+      }
       if (w) {
         const evalRes = evaluateDigestWellnessFlags(w, {
           redPainThreshold,
@@ -538,6 +555,23 @@ export function buildCoachMorningDigest(params: {
       override?.status === "red" || override?.status === "yellow" || override?.status === "green"
         ? override.status
         : null;
+
+    if (!overrideStatus && activeRestriction) {
+      if (activeRestriction.status === "red") {
+        redGroup.push({
+          name: pName,
+          note: restrictionSummary || "індивідуальний режим (рішення лікаря)",
+        });
+        continue;
+      }
+      if (activeRestriction.status === "yellow") {
+        yellowGroup.push({
+          name: pName,
+          note: restrictionSummary || "обмеження від лікаря",
+        });
+        continue;
+      }
+    }
 
     if (!w && !overrideStatus) {
       pendingGroup.push(pName);

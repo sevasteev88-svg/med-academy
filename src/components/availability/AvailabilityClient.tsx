@@ -17,6 +17,13 @@ import {
 } from "@/lib/constants";
 import { playerStatus, type PlayerStatus } from "@/lib/player-status";
 import type { AvailabilitySummary } from "@/lib/availability-rules";
+import {
+  formatRestrictionTagsUa,
+  formatShortRestrictionDate,
+  formatVasProgressLabel,
+  type CoachRestrictionTagId,
+  type DoctorExamVasProgress,
+} from "@/lib/coach-restrictions";
 
 type MaturationAssessment = {
   risk_zone: string | null;
@@ -43,6 +50,14 @@ type Player = {
   first_name: string;
   last_name: string;
   position: string;
+  status?: "available" | "restricted" | "unavailable";
+  legacyStatus?: PlayerStatus;
+  max_minutes?: number;
+  structuredDiagnosis?: string | null;
+  vasProgress?: DoctorExamVasProgress | null;
+  restrictionTags?: CoachRestrictionTagId[];
+  coachNote?: string | null;
+  restrictionValidUntil?: string | null;
   injuries: Injury[];
   maturation_assessments: MaturationAssessment[];
 };
@@ -143,13 +158,15 @@ export default function AvailabilityClient({ teams, summary }: Props) {
         ) : (
           <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-6 lg:grid-cols-8 gap-3">
             {sortedPlayers.map((player) => {
-              const status = playerStatus(player);
+              const status = player.legacyStatus ?? playerStatus(player);
               const zone = growthZone(player);
 
               const activeInjuries = (player.injuries ?? []).filter(
                 (i) => i.status === "active" || i.status === "rehabilitation"
               );
               const primaryInj = activeInjuries[0];
+              const vasBadge = formatVasProgressLabel(player.vasProgress);
+              const tagLabels = formatRestrictionTagsUa(player.restrictionTags, { short: true });
 
               return (
                 <div key={player.id} className="relative group">
@@ -225,12 +242,16 @@ export default function AvailabilityClient({ teams, summary }: Props) {
                       {primaryInj && (
                         <div className="bg-slate-950/70 rounded-lg p-2 border border-slate-800 space-y-1">
                           <div className="text-[11px] text-slate-200 font-medium truncate">
-                            {formatMedicalCaseType(primaryInj)} · {formatMedicalCaseLocation(primaryInj)}
+                            {player.structuredDiagnosis || `${formatMedicalCaseType(primaryInj)} · ${formatMedicalCaseLocation(primaryInj)}`}
                           </div>
                           <div className="flex justify-between text-[10px]">
                             <span className="text-slate-500">Біль ВАШ:</span>
-                            <span className={`font-mono font-bold ${vasColor(primaryInj.vas_score)}`}>
-                              {primaryInj.vas_score != null ? `${primaryInj.vas_score}/10` : "—"}
+                            <span className={`font-mono font-bold ${
+                              player.vasProgress?.direction === "down"
+                                ? "text-emerald-400"
+                                : vasColor(primaryInj.vas_score)
+                            }`}>
+                              {vasBadge || (primaryInj.vas_score != null ? `${primaryInj.vas_score}/10` : "—")}
                             </span>
                           </div>
                           <div className="flex justify-between text-[10px]">
@@ -247,6 +268,17 @@ export default function AvailabilityClient({ teams, summary }: Props) {
                               </span>
                             </div>
                           )}
+                        </div>
+                      )}
+
+                      {(tagLabels.length > 0 || player.coachNote) && (
+                        <div className="bg-amber-950/35 border border-amber-500/30 rounded-lg p-1.5 text-[10px] text-amber-200 space-y-1">
+                          {tagLabels.length > 0 && (
+                            <div className="font-semibold">
+                              🛡️ {tagLabels.join(", ")} ({formatShortRestrictionDate(player.restrictionValidUntil)})
+                            </div>
+                          )}
+                          {player.coachNote && <div>{player.coachNote}</div>}
                         </div>
                       )}
 

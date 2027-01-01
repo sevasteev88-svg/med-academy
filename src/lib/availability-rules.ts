@@ -4,6 +4,14 @@ import {
   isScreeningValid,
 } from "../types/screening.ts";
 import type { RtpPhaseLog, RtpPhaseNumber } from "../types/rtp.ts";
+import {
+  formatCoachStructuredDiagnosis,
+  formatRestrictionSummaryLine,
+  isRestrictionActiveOnDate,
+  type CoachRestrictionTagId,
+  type DoctorExamVasProgress,
+  type PlayerCoachRestriction,
+} from "./coach-restrictions.ts";
 
 // ─── 1. Константи та типи статусу доступності ─────────────────────────────────
 
@@ -97,15 +105,24 @@ export interface PlayerAvailabilityItem {
   screeningStatus: ClearanceStatus | "missing";
   screeningDate: string | null;
   screeningValidUntil: string | null;
+  structuredDiagnosis?: string | null;
+  vasProgress?: DoctorExamVasProgress | null;
+  activeRestriction?: PlayerCoachRestriction | null;
+  restrictionTags?: CoachRestrictionTagId[];
+  coachNote?: string | null;
+  restrictionValidUntil?: string | null;
   injuries: Array<{
     id: string;
     status: string;
     injury_type?: string;
     location?: string;
+    side?: string | null;
     vas_score?: number | null;
+    initial_vas_score?: number | null;
     date_of_injury?: string;
     expected_return_date?: string | null;
     rtp_phase?: number | null;
+    vas_progress?: DoctorExamVasProgress | null;
   }>;
 }
 
@@ -151,14 +168,20 @@ export interface RawPlayerInput {
   injuries?: Array<{
     id: string;
     status: string;
+    case_category?: string | null;
     injury_type?: string;
     location?: string;
+    side?: string | null;
     vas_score?: number | null;
+    initial_vas_score?: number | null;
+    osiics_code?: string | null;
     date_of_injury?: string;
     expected_return_date?: string | null;
     description?: string | null;
+    vas_progress?: DoctorExamVasProgress | null;
   }>;
   screening?: PreSeasonScreening | null;
+  activeRestriction?: PlayerCoachRestriction | null;
   concussionCase?: {
     status: "active" | "recovering" | "closed";
     current_stage: number;
@@ -334,6 +357,71 @@ export function calculatePlayerAvailability(
   const teamName = player.teams?.name || player.team_name || "—";
   const teamCategory = player.teams?.category || player.team_category || "academy";
 
+  // Структурований діагноз та динаміка ВАШ (суворо з оглядів лікаря) по первинній відкритій травмі
+  const primaryOpenInjury =
+    enrichedInjuries.find((i) => i.status === "active") || enrichedInjuries[0] || null;
+  const structuredDiagnosis = primaryOpenInjury
+    ? formatCoachStructuredDiagnosis({
+        case_category: primaryOpenInjury.case_category,
+        injury_type: primaryOpenInjury.injury_type,
+        location: primaryOpenInjury.location,
+        side: primaryOpenInjury.side,
+        osiics_code: primaryOpenInjury.osiics_code,
+      })
+    : null;
+  const vasProgress = primaryOpenInjury?.vas_progress ?? null;
+
+  // Застосовуємо активне обмеження лікаря на цільову дату (якщо є)
+  const targetDateStr = targetDate.toISOString().split("T")[0];
+  const activeRestriction =
+    player.activeRestriction &&
+    isRestrictionActiveOnDate(player.activeRestriction, targetDateStr)
+      ? player.activeRestriction
+      : null;
+
+  let restrictionTags: CoachRestrictionTagId[] = [];
+  let coachNote: string | null = null;
+  let restrictionValidUntil: string | null = null;
+
+  if (activeRestriction) {
+    restrictionTags = activeRestriction.restriction_tags || [];
+    coachNote = activeRestriction.coach_note ?? null;
+    restrictionValidUntil = activeRestriction.valid_until ?? null;
+
+    if (!hasOpenConcussion) {
+      if (activeRestriction.status === "red") {
+        worstStatus = "unavailable";
+        maxMinutes =
+          activeRestriction.max_minutes !== null && activeRestriction.max_minutes !== undefined
+            ? activeRestriction.max_minutes
+            : AVAILABILITY_RULES.DEFAULT_UNAVAILABLE_MAX_MINUTES;
+      } else if (activeRestriction.status === "yellow") {
+        // Якщо у гравця немає гострої травми/відсторонення за скринінгом або лікар явно перевів у жовтий допуск
+        if (worstStatus !== "unavailable" || enrichedInjuries.some((i) => i.status === "rehabilitation")) {
+          worstStatus = "restricted";
+          maxMinutes =
+            activeRestriction.max_minutes !== null && activeRestriction.max_minutes !== undefined
+              ? activeRestriction.max_minutes
+              : AVAILABILITY_RULES.DEFAULT_RESTRICTED_MAX_MINUTES;
+        }
+      } else if (activeRestriction.status === "green") {
+        // Лікар може явно дозволити повний режим, якщо немає гострої травми
+        if (!enrichedInjuries.some((i) => i.status === "active")) {
+          worstStatus = "available";
+          maxMinutes =
+            activeRestriction.max_minutes !== null && activeRestriction.max_minutes !== undefined
+              ? activeRestriction.max_minutes
+              : AVAILABILITY_RULES.DEFAULT_AVAILABLE_MAX_MINUTES;
+        }
+      }
+    }
+
+    const summaryLine = formatRestrictionSummaryLine(activeRestriction);
+    if (summaryLine) {
+      restrictionNotesList.unshift(summaryLine);
+    }
+  }
+
   return {
     id: player.id,
     first_name: player.first_name,
@@ -348,13 +436,20 @@ export function calculatePlayerAvailability(
     legacyStatus: STATUS_TO_LEGACY[worstStatus],
     max_minutes: maxMinutes,
     restriction_notes: restrictionNotesList.join(" • ") || "Повний допуск без обмежень",
-    injury_summary: injurySummariesList.join(" | ") || "Повний допуск",
+    injury_summary:
+      structuredDiagnosis || injurySummariesList.join(" | ") || "Повний допуск",
     openInjuriesCount: enrichedInjuries.length,
     worstRtpPhase,
     hasValidScreening: validScreening || (!requireScreening && !screening),
     screeningStatus,
     screeningDate: screening?.date || null,
     screeningValidUntil: screening?.valid_until || null,
+    structuredDiagnosis,
+    vasProgress,
+    activeRestriction,
+    restrictionTags,
+    coachNote,
+    restrictionValidUntil,
     injuries: enrichedInjuries,
   };
 }

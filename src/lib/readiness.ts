@@ -12,6 +12,13 @@ import {
   type CoachCategoryVisibility,
   type ClubReadinessConfig,
 } from "./readiness-constants.ts";
+import {
+  formatRestrictionSummaryLine,
+  isRestrictionActiveOnDate,
+  sanitizeRestrictionForCoach,
+  type DoctorExamVasProgress,
+  type PlayerCoachRestriction,
+} from "./coach-restrictions.ts";
 
 export type ReadinessColor = "green" | "yellow" | "red" | "gray";
 
@@ -30,6 +37,8 @@ export interface ReadinessMedicalCase {
   side: string;
   injuryType: string;
   osiicsCode: string | null;
+  structuredDiagnosis?: string | null;
+  vasProgress?: DoctorExamVasProgress | null;
 }
 
 export interface ReadinessOverride {
@@ -142,6 +151,9 @@ export interface PlayerReadinessResult {
   // Активні або нещодавно закриті травми / лікарняні гравця
   medicalCases?: ReadinessMedicalCase[];
 
+  // Активні структуровані обмеження від лікаря зі строком дії
+  activeRestriction?: PlayerCoachRestriction | null;
+
   // Ручна корекція світлофора лікарем (вихідний розрахунок збережено в originalStatus)
   manualOverride?: {
     status: ManualReadinessColor;
@@ -223,6 +235,7 @@ export interface CalculateReadinessOptions {
   };
   wearablesReport?: WearableBaselineReport | null;
   manualOverride?: ReadinessOverride | null;
+  activeRestriction?: PlayerCoachRestriction | null;
   medicalCases?: ReadinessMedicalCase[];
 }
 
@@ -371,7 +384,47 @@ export function evaluatePlayerReadiness(
 ): PlayerReadinessResult {
   const isDoctorRole = options.forRole === "doctor" || options.forRole === "admin";
   const base = evaluateBasePlayerReadiness(options);
-  return applyReadinessOverride(base, options.manualOverride, isDoctorRole);
+  const restriction =
+    options.activeRestriction &&
+    isRestrictionActiveOnDate(options.activeRestriction, options.todayDate)
+      ? options.activeRestriction
+      : null;
+
+  let withRestriction: PlayerReadinessResult = {
+    ...base,
+    activeRestriction: restriction
+      ? isDoctorRole
+        ? restriction
+        : sanitizeRestrictionForCoach(restriction)
+      : null,
+  };
+
+  if (restriction && !options.manualOverride) {
+    const summaryLine = formatRestrictionSummaryLine(restriction);
+    const restrictionActionPrompt =
+      summaryLine ||
+      (restriction.status === "red"
+        ? "Індивідуальна робота / реабілітація за рішенням лікаря"
+        : restriction.status === "yellow"
+          ? "Допуск із тренувальними обмеженнями від лікаря"
+          : "Повний допуск за рішенням лікаря");
+
+    const statusLabelMap: Record<"green" | "yellow" | "red", string> = {
+      green: "Оптимально",
+      yellow: "Потребує уваги",
+      red: "Поговорити з гравцем / повідомити лікаря",
+    };
+
+    withRestriction = {
+      ...withRestriction,
+      status: restriction.status,
+      statusLabel: statusLabelMap[restriction.status],
+      actionPrompt: restrictionActionPrompt,
+      grayReason: null,
+    };
+  }
+
+  return applyReadinessOverride(withRestriction, options.manualOverride, isDoctorRole);
 }
 
 function evaluateBasePlayerReadiness(
@@ -889,6 +942,7 @@ export function sanitizeReadinessForCoach(
     monotonyDays: 0,
     monotonyPrompt: null,
     medicalCases: result.medicalCases ?? [],
+    activeRestriction: sanitizeRestrictionForCoach(result.activeRestriction),
     manualOverride: result.manualOverride
       ? {
           ...result.manualOverride,

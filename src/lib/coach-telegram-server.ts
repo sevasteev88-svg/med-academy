@@ -27,6 +27,11 @@ import {
 } from "@/lib/workload-session-utils";
 import type { CoachTelegramSessionDraft } from "@/types/telegram";
 import { SESSION_TYPE_UA, type PlayerSessionFeedback, type RpeScore } from "@/types/workload";
+import {
+  computeDoctorExamVasProgress,
+  type DoctorExamVasPoint,
+} from "@/lib/coach-restrictions";
+import { loadActiveCoachRestrictionsMap } from "@/actions/coach-restrictions-action";
 
 async function loadTeamMorningDigest(
   supabase: ReturnType<typeof createAdminClient>,
@@ -50,7 +55,7 @@ async function loadTeamMorningDigest(
   const playerIds = teamPlayers.map((p) => p.id);
   const yesterdayDate = getPreviousDateStr(dateStr);
 
-  const [weRes, wsRes, teamClubRes, injuriesRes, yesterdayWorkloadRes] = await Promise.all([
+  const [weRes, wsRes, teamClubRes, injuriesRes, yesterdayWorkloadRes, restrictionsMap] = await Promise.all([
     playerIds.length > 0
       ? supabase
           .from("wellness_entries")
@@ -76,18 +81,22 @@ async function loadTeamMorningDigest(
             const res = await supabase
               .from("injuries")
               .select(
-                "id, player_id, status, case_category, injury_type, location, side, date_of_injury, expected_return_date, osiics_code, description"
+                "id, player_id, status, case_category, injury_type, location, side, date_of_injury, expected_return_date, osiics_code, vas_score, initial_vas_score, description"
               )
               .eq("club_id", clubId)
               .in("player_id", playerIds)
               .in("status", ["active", "rehabilitation"])
               .order("date_of_injury", { ascending: false });
 
-            if (res.error && res.error.message?.includes("case_category")) {
+            if (
+              res.error &&
+              (res.error.message?.includes("case_category") ||
+                res.error.message?.includes("initial_vas_score"))
+            ) {
               const fb = await supabase
                 .from("injuries")
                 .select(
-                  "id, player_id, status, injury_type, location, side, date_of_injury, expected_return_date, osiics_code, description"
+                  "id, player_id, status, injury_type, location, side, date_of_injury, expected_return_date, osiics_code, vas_score, description"
                 )
                 .eq("club_id", clubId)
                 .in("player_id", playerIds)
@@ -115,6 +124,14 @@ async function loadTeamMorningDigest(
           }
         })()
       : Promise.resolve({ data: [] as any[] }),
+    playerIds.length > 0
+      ? loadActiveCoachRestrictionsMap({
+          clubId,
+          playerIds,
+          targetDate: dateStr,
+          forCoach: true,
+        })
+      : Promise.resolve(new Map()),
   ]);
 
   const wellnessMap = new Map<string, DigestWellnessRecord>();
@@ -175,11 +192,41 @@ async function loadTeamMorningDigest(
     }
   }
 
+  const openInjuryIds = Array.from(
+    new Set(((injuriesRes as any[]) || []).map((inj: any) => inj?.id).filter(Boolean))
+  ) as string[];
+  const examsByInjury = new Map<string, DoctorExamVasPoint[]>();
+  if (openInjuryIds.length > 0) {
+    try {
+      const { data: exData } = await supabase
+        .from("injury_examinations")
+        .select("injury_id, date, vas_score, created_at")
+        .eq("club_id", clubId)
+        .in("injury_id", openInjuryIds)
+        .order("date", { ascending: true })
+        .order("created_at", { ascending: true });
+      for (const row of exData || []) {
+        const list = examsByInjury.get(row.injury_id) || [];
+        list.push({
+          date: row.date,
+          vas_score: row.vas_score,
+          created_at: row.created_at,
+        });
+        examsByInjury.set(row.injury_id, list);
+      }
+    } catch {}
+  }
+
   const activeInjuriesMap = new Map<string, DigestMedicalCase[]>();
   for (const inj of (injuriesRes as any[]) || []) {
     if (!inj?.player_id) continue;
+    const vas_progress = computeDoctorExamVasProgress({
+      initialVasScore: inj.initial_vas_score ?? null,
+      currentInjuryVas: inj.vas_score ?? null,
+      exams: examsByInjury.get(inj.id) || [],
+    });
     const list = activeInjuriesMap.get(inj.player_id) || [];
-    list.push(inj as DigestMedicalCase);
+    list.push({ ...(inj as DigestMedicalCase), vas_progress });
     activeInjuriesMap.set(inj.player_id, list);
   }
 
@@ -195,6 +242,7 @@ async function loadTeamMorningDigest(
     players: teamPlayers,
     wellnessMap,
     activeInjuriesMap,
+    restrictionsMap,
     clubSettings,
     yesterdayRpeSummary,
   });
@@ -419,7 +467,7 @@ export async function sendClubMedicalMorningDigestInternal(params: {
               [
                 {
                   text: "📊 Відкрити Готовність",
-                  url: `${params.appUrl.replace(/\/+$/, "")}/readiness`,
+                  url: `${params.appUrl.replace(/\/+$/, "")}/team/readiness`,
                 },
               ],
             ],

@@ -24,6 +24,11 @@ import { formatMorningReminderMessage } from "@/lib/morning-reminder-summary";
 import { DoctorPlayerReadinessModal } from "./DoctorPlayerReadinessModal";
 import CoachParentAlertsBanner from "@/components/coach/CoachParentAlertsBanner";
 import type { CoachParentAlertItem } from "@/types/parent-portal";
+import {
+  formatRestrictionTagsUa,
+  formatShortRestrictionDate,
+  formatVasProgressLabel,
+} from "@/lib/coach-restrictions";
 
 function formatUtcDate(d: Date): string {
   const year = d.getUTCFullYear();
@@ -936,11 +941,12 @@ function PlayerReadinessCard({
                   );
                 }
                 const isRehab = c.status === "rehabilitation";
+                const vasBadge = formatVasProgressLabel(c.vasProgress);
                 return (
                   <Link
                     key={c.id}
                     href={`/injuries/${c.id}`}
-                    className={`text-[11px] px-2.5 py-0.5 rounded-full border font-semibold inline-flex items-center gap-1 transition-colors ${
+                    className={`text-[11px] px-2.5 py-0.5 rounded-full border font-semibold inline-flex items-center gap-1.5 transition-colors ${
                       isRehab
                         ? "bg-indigo-500/15 text-indigo-200 border-indigo-400/40 hover:bg-indigo-500/25"
                         : "bg-violet-500/15 text-violet-200 border-violet-400/40 hover:bg-violet-500/25"
@@ -948,12 +954,53 @@ function PlayerReadinessCard({
                   >
                     <span>{isRehab ? "🏃" : "🩹"}</span>
                     <span>
-                      {isRehab ? "На реабілітації" : "Травма зафіксована"} ·{" "}
-                      {formatLocation(c.location)} (з {since})
+                      {c.structuredDiagnosis || `${isRehab ? "На реабілітації" : "Травма зафіксована"} · ${formatLocation(c.location)}`} (з {since})
                     </span>
+                    {vasBadge && (
+                      <span
+                        className={`px-1.5 py-0.2 rounded text-[10px] font-mono font-bold ${
+                          c.vasProgress?.direction === "down"
+                            ? "bg-emerald-500/20 text-emerald-300"
+                            : c.vasProgress?.direction === "up"
+                              ? "bg-rose-500/25 text-rose-200"
+                              : "bg-slate-800/80 text-slate-200"
+                        }`}
+                      >
+                        {vasBadge}
+                      </span>
+                    )}
                   </Link>
                 );
               })}
+
+              {player.activeRestriction && (
+                <div className="w-full flex flex-wrap items-center gap-1.5 mt-1">
+                  {player.activeRestriction.max_minutes !== null &&
+                    player.activeRestriction.max_minutes !== undefined && (
+                      <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded-md bg-amber-500/20 text-amber-200 border border-amber-500/40">
+                        ⏱️ Макс {player.activeRestriction.max_minutes} хв
+                      </span>
+                    )}
+                  {formatRestrictionTagsUa(player.activeRestriction.restriction_tags, {
+                    short: true,
+                  }).map((label) => (
+                    <span
+                      key={label}
+                      className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-amber-500/15 text-amber-100 border border-amber-500/35"
+                    >
+                      {label}
+                    </span>
+                  ))}
+                  <span className="text-[10px] font-mono px-1.5 py-0.5 rounded-md bg-slate-800 text-slate-300 border border-slate-700">
+                    {formatShortRestrictionDate(player.activeRestriction.valid_until)}
+                  </span>
+                  {player.activeRestriction.coach_note && (
+                    <span className="text-[11px] text-amber-200/90 italic">
+                      «{player.activeRestriction.coach_note}»
+                    </span>
+                  )}
+                </div>
+              )}
             </div>
           </div>
         </div>

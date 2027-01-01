@@ -8,6 +8,13 @@ import { sendTelegramDigestAction } from "@/actions/send-telegram-digest-action"
 import CoachParentAlertsBanner from "@/components/coach/CoachParentAlertsBanner";
 import type { CoachParentAlertItem } from "@/types/parent-portal";
 import { formatRsvpDateUk, type CoachTrainingRsvpView } from "@/types/training-rsvp";
+import {
+  formatRestrictionTagsUa,
+  formatShortRestrictionDate,
+  formatVasProgressLabel,
+  type CoachRestrictionTagId,
+  type DoctorExamVasProgress,
+} from "@/lib/coach-restrictions";
 
 export interface BriefingPlayer {
   id: string;
@@ -21,6 +28,11 @@ export interface BriefingPlayer {
   restriction_notes?: string;
   max_minutes?: number;
   injury_summary?: string;
+  structuredDiagnosis?: string | null;
+  vasProgress?: DoctorExamVasProgress | null;
+  restrictionTags?: CoachRestrictionTagId[];
+  coachNote?: string | null;
+  restrictionValidUntil?: string | null;
   fitness_alert?: string;
   acwr?: number;
   wellness_score?: number;
@@ -128,6 +140,17 @@ export default function CoachBriefingClient({ teams, players, parentAlerts = [] 
       ? "Всі вікові групи"
       : teams.find((t) => t.id === selectedTeam)?.name || "Команда";
 
+  const formatBriefingPlayerMeta = (p: BriefingPlayer) => {
+    const diag = p.structuredDiagnosis || p.injury_summary || "";
+    const vasLabel = formatVasProgressLabel(p.vasProgress);
+    const tags = formatRestrictionTagsUa(p.restrictionTags, { short: true });
+    const parts = [diag];
+    if (vasLabel) parts.push(vasLabel);
+    if (tags.length > 0) parts.push(tags.join(", "));
+    if (p.coachNote) parts.push(p.coachNote);
+    return parts.filter(Boolean).join(" · ");
+  };
+
   const generateTelegramDigestText = () => {
     const todayStr = new Date().toLocaleDateString("uk-UA");
     let text = `⚽ МЕДИКО-ТАКТИЧНЕ ЗВЕДЕННЯ ШТАБУ\n`;
@@ -147,12 +170,12 @@ export default function CoachBriefingClient({ teams, players, parentAlerts = [] 
       text += `— Без обмежень\n`;
     } else {
       text += restrictedList
-        .map(
-          (p) =>
-            `• ${p.name} (${POSITION_LABELS[p.position] ?? p.position}): макс. ${
-              p.max_minutes || 45
-            } хв [${p.restriction_notes || "щадний режим"}]`
-        )
+        .map((p) => {
+          const meta = formatBriefingPlayerMeta(p) || p.restriction_notes || "щадний режим";
+          return `• ${p.name} (${POSITION_LABELS[p.position] ?? p.position}): макс. ${
+            p.max_minutes || 45
+          } хв [${meta}]`;
+        })
         .join("\n");
     }
 
@@ -161,12 +184,10 @@ export default function CoachBriefingClient({ teams, players, parentAlerts = [] 
       text += `— У лазареті порожньо ✓\n`;
     } else {
       text += unavailableList
-        .map(
-          (p) =>
-            `• ${p.name} (${POSITION_LABELS[p.position] ?? p.position}): ${
-              p.injury_summary || p.restriction_notes || "у лазареті"
-            }`
-        )
+        .map((p) => {
+          const meta = formatBriefingPlayerMeta(p) || p.restriction_notes || "у лазареті";
+          return `• ${p.name} (${POSITION_LABELS[p.position] ?? p.position}): ${meta}`;
+        })
         .join("\n");
     }
 
@@ -611,9 +632,55 @@ export default function CoachBriefingClient({ teams, players, parentAlerts = [] 
                       </div>
                     </div>
 
-                    <div className="bg-amber-950/40 p-2 rounded-lg border border-amber-900/40 text-[11px] text-amber-200">
-                      <span className="font-semibold text-amber-300">Вказівка штабу: </span>
-                      {p.restriction_notes || "Контроль контактних єдиноборств, заміна у 2-му таймі."}
+                    <div className="bg-amber-950/40 p-2.5 rounded-xl border border-amber-900/40 text-[11px] text-amber-200 space-y-1.5">
+                      {(p.structuredDiagnosis || p.vasProgress) && (
+                        <div className="flex flex-wrap items-center justify-between gap-1.5">
+                          {p.structuredDiagnosis && (
+                            <span className="font-semibold text-white">
+                              🩺 {p.structuredDiagnosis}
+                            </span>
+                          )}
+                          {formatVasProgressLabel(p.vasProgress) && (
+                            <span
+                              title={
+                                p.vasProgress?.lastExamDate
+                                  ? `Останній огляд лікаря: ${p.vasProgress.lastExamDate}`
+                                  : "ВАШ за даними лікаря"
+                              }
+                              className={`px-2 py-0.5 rounded-md text-[10px] font-mono font-bold border ${
+                                p.vasProgress?.direction === "down"
+                                  ? "bg-emerald-500/15 text-emerald-300 border-emerald-500/35"
+                                  : p.vasProgress?.direction === "up"
+                                    ? "bg-rose-500/15 text-rose-300 border-rose-500/35"
+                                    : "bg-slate-800 text-slate-200 border-slate-700"
+                              }`}
+                            >
+                              {formatVasProgressLabel(p.vasProgress)}
+                            </span>
+                          )}
+                        </div>
+                      )}
+
+                      {p.restrictionTags && p.restrictionTags.length > 0 && (
+                        <div className="flex flex-wrap items-center gap-1">
+                          {formatRestrictionTagsUa(p.restrictionTags, { short: true }).map((label) => (
+                            <span
+                              key={label}
+                              className="px-2 py-0.5 rounded-md bg-amber-500/20 border border-amber-500/40 text-[10px] font-bold text-amber-100"
+                            >
+                              {label}
+                            </span>
+                          ))}
+                          <span className="px-1.5 py-0.5 rounded-md bg-slate-900/70 border border-slate-700 text-[10px] text-slate-300 font-mono">
+                            {formatShortRestrictionDate(p.restrictionValidUntil)}
+                          </span>
+                        </div>
+                      )}
+
+                      <div>
+                        <span className="font-semibold text-amber-300">Вказівка штабу: </span>
+                        {p.coachNote || p.restriction_notes || "Контроль контактних єдиноборств, заміна у 2-му таймі."}
+                      </div>
                     </div>
                   </div>
                 ))
@@ -663,9 +730,52 @@ export default function CoachBriefingClient({ teams, players, parentAlerts = [] 
                       </div>
                     </div>
 
-                    <div className="text-xs text-slate-300 bg-slate-950/40 p-2 rounded-xl border border-slate-800/60">
-                      <span className="text-rose-400 font-semibold">Діагноз / Причина: </span>
-                      {p.injury_summary || "Травма на стадії відновлення"}
+                    <div className="text-xs text-slate-300 bg-slate-950/40 p-2.5 rounded-xl border border-slate-800/60 space-y-1.5">
+                      <div className="flex flex-wrap items-center justify-between gap-1.5">
+                        <div>
+                          <span className="text-rose-400 font-semibold">Діагноз / Причина: </span>
+                          <span>{p.structuredDiagnosis || p.injury_summary || "Травма на стадії відновлення"}</span>
+                        </div>
+                        {formatVasProgressLabel(p.vasProgress) && (
+                          <span
+                            title={
+                              p.vasProgress?.lastExamDate
+                                ? `Останній огляд лікаря: ${p.vasProgress.lastExamDate}`
+                                : "ВАШ за даними лікаря"
+                            }
+                            className={`px-2 py-0.5 rounded-md text-[10px] font-mono font-bold border ${
+                              p.vasProgress?.direction === "down"
+                                ? "bg-emerald-500/15 text-emerald-300 border-emerald-500/35"
+                                : p.vasProgress?.direction === "up"
+                                  ? "bg-rose-500/15 text-rose-300 border-rose-500/35"
+                                  : "bg-slate-800 text-slate-200 border-slate-700"
+                            }`}
+                          >
+                            {formatVasProgressLabel(p.vasProgress)}
+                          </span>
+                        )}
+                      </div>
+                      {p.restrictionTags && p.restrictionTags.length > 0 && (
+                        <div className="flex flex-wrap items-center gap-1">
+                          {formatRestrictionTagsUa(p.restrictionTags, { short: true }).map((label) => (
+                            <span
+                              key={label}
+                              className="px-2 py-0.5 rounded-md bg-rose-500/15 border border-rose-500/35 text-[10px] font-bold text-rose-200"
+                            >
+                              {label}
+                            </span>
+                          ))}
+                          <span className="px-1.5 py-0.5 rounded-md bg-slate-900 border border-slate-700 text-[10px] text-slate-300 font-mono">
+                            {formatShortRestrictionDate(p.restrictionValidUntil)}
+                          </span>
+                        </div>
+                      )}
+                      {p.coachNote && (
+                        <div className="text-[11px] text-slate-300">
+                          <span className="text-sky-300 font-semibold">Вказівка лікаря: </span>
+                          {p.coachNote}
+                        </div>
+                      )}
                     </div>
                   </div>
                 ))
